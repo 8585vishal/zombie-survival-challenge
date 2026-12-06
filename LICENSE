@@ -22,14 +22,10 @@ SOFTWARE.
 
 ---
 
-THIRD-PARTY & MEDIA ASSET NOTICES
+THIRD-PARTY NOTICES
 
-1. Game Intro Video (public/videos/game-intro.mp4):
-   Supplied separately by the project creator and excluded from the MIT open-source
-   grant above unless explicitly permitted by the rights holder.
-
-2. Third-Party Libraries & Fonts:
-   npm dependencies declared in package.json (React, Three.js, React Three Fiber,
-   Drei, Postprocessing, Rapier Physics, Zustand, Howler.js, Lucide Icons,
-   Tailwind CSS, Vite, TypeScript) and external Google Fonts (Inter, Rajdhani)
-   remain licensed under their respective upstream open-source licenses.
+Third-Party Libraries & Fonts:
+npm dependencies declared in package.json (React, Three.js, React Three Fiber,
+Drei, Postprocessing, Rapier Physics, Zustand, Howler.js, Lucide Icons,
+Tailwind CSS, Vite, TypeScript) and external Google Fonts (Inter, Rajdhani)
+remain licensed under their respective upstream open-source licenses.

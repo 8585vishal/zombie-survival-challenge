@@ -86,7 +86,6 @@ export const SettingsModal: React.FC = () => {
 
   const updateSettings = useGameStore((s) => s.updateSettings);
   const setScreen = useGameStore((s) => s.setScreen);
-  const replayIntro = useGameStore((s) => s.replayIntro);
 
   const backTarget = previousScreen === 'playing' ? 'paused' : 'menu';
 
@@ -260,21 +259,6 @@ export const SettingsModal: React.FC = () => {
               <Maximize2 className="w-3.5 h-3.5" /> {fsActive ? 'Exit Fullscreen' : 'Enter Fullscreen'}
             </button>
           </div>
-
-          {previousScreen !== 'playing' && (
-            <div className="flex items-center justify-between pt-1">
-              <span className="text-zinc-300">Opening Cinematic</span>
-              <button
-                onClick={() => {
-                  soundEngine.play('uiClick');
-                  replayIntro();
-                }}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded bg-zinc-800 hover:bg-zinc-700 text-xs font-bold uppercase text-amber-300"
-              >
-                <Play className="w-3.5 h-3.5" /> Replay Intro
-              </button>
-            </div>
-          )}
         </div>
 
         <button
@@ -342,7 +326,6 @@ export const HowToPlayModal: React.FC = () => {
 
 export const CreditsModal: React.FC = () => {
   const setScreen = useGameStore((s) => s.setScreen);
-  const replayIntro = useGameStore((s) => s.replayIntro);
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-zinc-950/90 backdrop-blur-lg pointer-events-auto safe-area-pad">
       <div className="credits-fade-up w-full max-w-lg max-h-[90vh] overflow-y-auto bg-gradient-to-b from-zinc-900 to-zinc-950 border border-red-900/50 rounded-2xl p-6 sm:p-8 text-center shadow-2xl space-y-6">
@@ -384,20 +367,12 @@ export const CreditsModal: React.FC = () => {
           {DEVELOPER_CREDITS.tagline}
         </p>
 
-        <div className="flex flex-col sm:flex-row gap-2.5">
-          <button
-            onClick={() => { soundEngine.play('uiClick'); replayIntro(); }}
-            className="flex-1 py-3 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 font-display text-base font-bold uppercase tracking-wider text-amber-300 flex items-center justify-center gap-2"
-          >
-            <Play className="w-4 h-4" /> Replay Intro
-          </button>
-          <button
-            onClick={() => { soundEngine.play('uiClick'); setScreen('menu'); }}
-            className="flex-1 py-3 rounded-lg bg-red-600 hover:bg-red-500 font-display text-base font-bold uppercase tracking-wider text-white shadow-lg shadow-red-950/50"
-          >
-            Main Menu
-          </button>
-        </div>
+        <button
+          onClick={() => { soundEngine.play('uiClick'); setScreen('menu'); }}
+          className="w-full py-3 rounded-lg bg-red-600 hover:bg-red-500 font-display text-base font-bold uppercase tracking-wider text-white shadow-lg shadow-red-950/50"
+        >
+          Main Menu
+        </button>
       </div>
     </div>
   );

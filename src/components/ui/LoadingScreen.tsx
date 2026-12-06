@@ -17,7 +17,7 @@ interface LoadingScreenProps {
 
 /**
  * Verifies WebGL hardware support and pre-warms procedural PBR texture maps,
- * navigation grids, and synthesized audio before showing the Opening / Menu.
+ * navigation grids, and synthesized audio before showing the Main Menu.
  */
 export const LoadingScreen: React.FC<LoadingScreenProps> = ({ onReady }) => {
   const [progress, setProgress] = useState(0);

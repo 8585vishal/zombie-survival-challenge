@@ -1,5 +1,4 @@
 export type ScreenState =
-  | 'intro'
   | 'menu'
   | 'character'
   | 'playing'

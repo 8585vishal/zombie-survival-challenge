@@ -3,7 +3,6 @@ import { GameWorld } from './components/game/GameWorld';
 import { GameHUD } from './components/ui/GameHUD';
 import { LoadingScreen } from './components/ui/LoadingScreen';
 import { MainMenu } from './components/ui/MainMenu';
-import { OpeningIntro } from './components/ui/OpeningIntro';
 import { useGameStore } from './store/useGameStore';
 
 // Lazy-load secondary modal routes cleanly to minimize initial boot JS bundle
@@ -86,9 +85,8 @@ export function App() {
   return (
     <ErrorBoundary>
       <div className="relative w-full h-full overflow-hidden bg-zinc-950">
-        {screen !== 'intro' && <GameWorld />}
+        <GameWorld />
 
-        {screen === 'intro' && <OpeningIntro />}
         {screen === 'menu' && <MainMenu />}
         {screen === 'playing' && <GameHUD />}
 

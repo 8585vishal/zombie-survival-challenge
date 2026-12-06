@@ -17,7 +17,7 @@ Scavenge ruined city districts, manage health, stamina, hunger, thirst, flashlig
 
 ## Key Features
 
-- **Cinematic Startup & Intro Video:** Pre-boot WebGL check & procedural asset loading screen transitions into the full-screen `game-intro.mp4` opening sequence (with Skip Intro, Sound On/Off toggle for autoplay compliance, `localStorage` one-time memory, and Replay Intro in Settings/Credits).
+- **Fast WebGL Pre-Boot Loading Gate:** Validates WebGL hardware capabilities and pre-warms procedural PBR texture maps and synthesized audio before opening straight into the Main Menu.
 - **Precision Third-Person Combat & Over-the-Shoulder Camera:** Camera-crosshair-to-muzzle raycast convergence, solid cover bullet occlusion, headshot critical multipliers (`1.75x`), spinning brass shell ejection, reload lockouts, left/right camera shoulder switching (`Q`), recoil climb, and ADS zoom.
 - **5 Weapons, 6 Attachments & Durability Workbench:** Knife, M9 Tactical Pistol, Breacher Shotgun, M4 Carbine (`auto`), and AMR-50 Sniper (`semi`). Craft or loot Holo Red-Dot, 4x ACOG Scope, Heavy Suppressor, Extended Magazine, Flashlight Module, and Angled Foregrip with real stat and 3D model changes, plus Scrap durability repair.
 - **Open-World Interconnected Districts & Doors:** Explore the Survival Shelter, Central City Ruins, Abandoned Shops, Underground Parking Bunker, Precinct 14 Police Station, Mercy General Hospital, Military Checkpoint Alpha, Forest Woods, Bioscience Research Lab Sector 04, Old Mill Abandoned Village, and Extraction Helipad—with interactive/destructible doors.
@@ -74,9 +74,6 @@ Based directly on `package.json`:
 
 ```text
 zombie-survival-challenge/
-├── public/
-│   └── videos/
-│       └── game-intro.mp4            # Official opening intro cinematic MP4
 ├── src/
 │   ├── audio/
 │   │   └── soundEngine.ts            # Howler.js 3D spatial & procedural synth audio
@@ -99,7 +96,6 @@ zombie-survival-challenge/
 │   │       ├── MainMenu.tsx          # Responsive animated main menu
 │   │       ├── MissionsModal.tsx     # 6-mission tracker, dailies & achievements
 │   │       ├── MobileControlsOverlay.tsx # Multi-touch joystick, look swipe & pads
-│   │       ├── OpeningIntro.tsx      # Full-screen MP4 intro video player
 │   │       └── Overlays.tsx          # Pause, Settings, Controls, Credits & End screens
 │   ├── data/
 │   │   ├── developerConfig.ts        # Centralized developer credits & env override
@@ -124,10 +120,10 @@ zombie-survival-challenge/
 ├── .gitignore                        # Excludes node_modules, dist, env secrets & caches
 ├── CONTRIBUTING.md                   # Contributor guidelines
 ├── index.html                        # Viewport & Google Fonts setup
-├── LICENSE                           # MIT License (with third-party & media notices)
+├── LICENSE                           # MIT License (with third-party notices)
 ├── package.json                      # Dependencies and npm scripts
 ├── tsconfig.json                     # Strict TypeScript config
-├── vercel.json                       # Vite SPA rewrites & immutable asset/video caching
+├── vercel.json                       # Vite SPA rewrites & immutable asset caching
 └── vite.config.ts                    # Code-splitting chunks & build config
 ```
 
@@ -168,7 +164,7 @@ This repository includes [`vercel.json`](vercel.json) pre-configured for static 
 - **Build Command:** `npm run build`
 - **Output Directory:** `dist`
 - **SPA Routing:** Rewrites `/(.*)` cleanly to `/index.html` so browser refresh works on any path.
-- **Asset & Video Caching:** Long-lived immutable cache headers on `/assets/(.*)` and `/videos/(.*)`.
+- **Asset Caching:** Long-lived immutable cache headers on `/assets/(.*)`.
 - **Optional Environment Variable:** Copy [`.env.example`](.env.example) if you want to set `VITE_CONTACT_EMAIL` in Vercel Project Settings; no API keys or backend server are required.
 
 ---
@@ -178,7 +174,7 @@ This repository includes [`vercel.json`](vercel.json) pre-configured for static 
 This project's source code is licensed under the **MIT License** — see [`LICENSE`](LICENSE) for full details.
 
 - **Source Code Copyright:** `Copyright (c) 2026 Vishal Raj Purohit`
-- **Media & Third-Party Notices:** `public/videos/game-intro.mp4` and upstream third-party packages/fonts remain subject to their respective rights and open-source licenses as documented in [`LICENSE`](LICENSE).
+- **Third-Party Notices:** Upstream third-party packages and fonts remain subject to their respective open-source licenses as documented in [`LICENSE`](LICENSE).
 
 ---
 

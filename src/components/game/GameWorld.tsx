@@ -45,7 +45,6 @@ export const GameWorld: React.FC = () => {
   }
 
   const showMenuBackdrop =
-    screen === 'intro' ||
     screen === 'menu' ||
     screen === 'character' ||
     screen === 'settings' ||
@@ -186,28 +185,12 @@ const DayNightLighting: React.FC<{ shadowSize: number; enableShadows: boolean }>
 };
 
 const MenuApocalypseScene: React.FC = () => {
-  const screen = useGameStore((s) => s.screen);
   const groupRef = useRef<THREE.Group>(null);
-  const introStartRef = useRef<number | null>(null);
 
   useFrame(({ camera, clock }) => {
-    if (screen === 'intro') {
-      if (introStartRef.current === null) introStartRef.current = clock.elapsedTime;
-      const elapsed = clock.elapsedTime - introStartRef.current;
-      // Dramatic city flyover descending over broken streets toward infected horde
-      const t = Math.min(1, elapsed / 7.5);
-      camera.position.set(
-        THREE.MathUtils.lerp(-14, 4, t),
-        THREE.MathUtils.lerp(18, 5.2, t),
-        THREE.MathUtils.lerp(44, 15, t)
-      );
-      camera.lookAt(0, 1.8, 4);
-    } else {
-      introStartRef.current = null;
-      const t = clock.elapsedTime * 0.14;
-      camera.position.set(Math.sin(t) * 26, 7.5 + Math.sin(t * 0.7) * 1.4, Math.cos(t) * 26);
-      camera.lookAt(0, 2.2, -4);
-    }
+    const t = clock.elapsedTime * 0.14;
+    camera.position.set(Math.sin(t) * 26, 7.5 + Math.sin(t * 0.7) * 1.4, Math.cos(t) * 26);
+    camera.lookAt(0, 2.2, -4);
   });
 
   return (

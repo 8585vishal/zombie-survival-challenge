@@ -251,11 +251,8 @@ export interface GameStore {
   touchSensitivity: number;
   touchLayout: TouchLayout;
   mobileControls: boolean;
-  introPlayed: boolean;
 
   // Actions
-  finishIntro: () => void;
-  replayIntro: () => void;
   toggleFlashlight: () => void;
   rechargeFlashlightWithBattery: () => boolean;
   cycleWeather: () => void;
@@ -329,16 +326,6 @@ export interface GameStore {
 
 const initialDevice = detectDeviceProfile();
 
-const INTRO_STORAGE_KEY = 'zsc_intro_watched_v1';
-
-function readIntroAlreadySeen(): boolean {
-  try {
-    return typeof localStorage !== 'undefined' && localStorage.getItem(INTRO_STORAGE_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
 function readSaveExists(): boolean {
   try {
     return Boolean(localStorage.getItem(SAVE_KEY));
@@ -348,12 +335,11 @@ function readSaveExists(): boolean {
 }
 
 export const useGameStore = create<GameStore>((set, get) => ({
-  screen: typeof window !== 'undefined' && !readIntroAlreadySeen() ? 'intro' : 'menu',
+  screen: 'menu',
   previousScreen: 'menu',
   mode: 'story',
   characterId: 'ranger',
   hasSave: readSaveExists(),
-  introPlayed: readIntroAlreadySeen(),
 
   hp: 100,
   maxHp: 100,
@@ -423,20 +409,6 @@ export const useGameStore = create<GameStore>((set, get) => ({
   touchSensitivity: 1.0,
   touchLayout: 'standard',
   mobileControls: initialDevice.isTouchDevice,
-
-  finishIntro: () => {
-    try {
-      localStorage.setItem(INTRO_STORAGE_KEY, '1');
-    } catch {
-      // Ignore private browsing restriction
-    }
-    set({ introPlayed: true, screen: 'menu' });
-  },
-
-  replayIntro: () => {
-    soundEngine.stopAmbience();
-    set({ screen: 'intro' });
-  },
 
   toggleFlashlight: () => {
     const s = get();
