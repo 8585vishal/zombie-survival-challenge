@@ -66,11 +66,9 @@ export const GameHUD: React.FC = () => {
   const weaponDurability = useGameStore((s) => s.weaponDurability);
   const weaponAttachments = useGameStore((s) => s.weaponAttachments);
   const reloadingUntil = useGameStore((s) => s.reloadingUntil);
-  const lootNodes = useGameStore((s) => s.lootNodes);
+  const interactPrompt = useGameStore((s) => s.interactPrompt);
   const survivors = useGameStore((s) => s.survivors);
-  const doors = useGameStore((s) => s.doors);
   const companionCommand = useGameStore((s) => s.companionCommand);
-  const vehicleRepaired = useGameStore((s) => s.vehicleRepaired);
   const playerPos = useGameStore((s) => s.playerPos);
   const damageFlashId = useGameStore((s) => s.damageFlashId);
   const bannerMessage = useGameStore((s) => s.bannerMessage);
@@ -101,24 +99,6 @@ export const GameHUD: React.FC = () => {
 
   const px = playerPos[0];
   const pz = playerPos[2];
-  const nearLoot = lootNodes.find((n) => !n.collected && Math.hypot(px - n.x, pz - n.z) < 4.2);
-  const nearDowned = survivors.find((sv) => sv.state === 'downed' && Math.hypot(px - sv.x, pz - sv.z) < 4.2);
-  const nearSurvivor = survivors.find((sv) => sv.state === 'trapped' && Math.hypot(px - sv.x, pz - sv.z) < 4.5);
-  const nearDoor = doors.find((d) => !d.broken && Math.hypot(px - d.x, pz - d.z) < 4.2);
-  const nearEscape = !vehicleRepaired && Math.hypot(px - 40, pz - 48) < 6.2;
-
-  const interactPrompt = nearEscape
-    ? '[E] Repair Escape Chopper (2 Fuel)'
-    : nearDowned
-    ? `[E] Revive ${nearDowned.name}`
-    : nearSurvivor
-    ? `[E] Rescue ${nearSurvivor.name}`
-    : nearDoor
-    ? `[E] ${nearDoor.isOpen ? 'Close' : 'Open'} ${nearDoor.label}`
-    : nearLoot
-    ? `[E] Collect ${nearLoot.label}`
-    : null;
-
   const activeCompanions = survivors.filter((sv) => sv.state === 'following' || sv.state === 'downed');
   const activeBoss = runtimeState.zombies.find(
     (z) => z.type === 'boss' && z.state !== 'dead' && Math.hypot(px - z.x, pz - z.z) < 55

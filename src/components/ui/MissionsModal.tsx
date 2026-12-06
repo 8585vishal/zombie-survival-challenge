@@ -1,8 +1,8 @@
 import React from 'react';
-import { X, CheckCircle2, Circle, Trophy, Target, BarChart3 } from 'lucide-react';
+import { CheckCircle2, Circle, Trophy, Target, BarChart3 } from 'lucide-react';
 import { STORY_MISSIONS } from '../../data/gameData';
-import { soundEngine } from '../../audio/soundEngine';
 import { useGameStore } from '../../store/useGameStore';
+import { ModalHeader } from './NavControls';
 
 export const MissionsModal: React.FC = () => {
   const currentMissionIndex = useGameStore((s) => s.currentMissionIndex);
@@ -13,28 +13,21 @@ export const MissionsModal: React.FC = () => {
   const killsByType = useGameStore((s) => s.killsByType);
   const survivalSeconds = useGameStore((s) => s.survivalSeconds);
   const bestSurvivalSeconds = useGameStore((s) => s.bestSurvivalSeconds);
-  const previousScreen = useGameStore((s) => s.previousScreen);
-  const setScreen = useGameStore((s) => s.setScreen);
-  const closeTarget = previousScreen === 'playing' ? 'playing' : 'menu';
+  const navigateBack = useGameStore((s) => s.navigateBack);
 
   const fmtTime = (sec: number) => `${Math.floor(sec / 60)}m ${Math.floor(sec % 60)}s`;
 
   return (
-    <div className="fixed inset-0 w-full h-full z-30 flex justify-center p-3 sm:p-4 bg-zinc-950/80 backdrop-blur-md pointer-events-auto overflow-y-auto overflow-x-hidden safe-area-pad">
-      <div className="w-full max-w-4xl my-auto bg-zinc-900 border border-zinc-800 rounded-xl p-4 sm:p-6 shadow-2xl space-y-4 sm:space-y-6">
-        <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
-          <h2 className="font-display text-xl sm:text-2xl font-bold uppercase text-white">
-            Missions, Challenges & Combat Record
-          </h2>
-          <button
-            onClick={() => { soundEngine.play('uiClick'); setScreen(closeTarget); }}
-            className="p-2.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
+    <div className="fixed inset-0 w-full h-full z-30 flex items-center justify-center p-3 sm:p-4 bg-zinc-950/80 backdrop-blur-md pointer-events-auto overflow-hidden safe-area-pad">
+      <div className="w-full max-w-4xl max-h-[90dvh] flex flex-col bg-zinc-900 border border-zinc-800 rounded-xl p-4 sm:p-6 shadow-2xl gap-4">
+        <ModalHeader
+          title="Story Missions & Combat Record"
+          subtitle="Outbreak Protocol Campaign • 6 Missions"
+          onBack={navigateBack}
+          onClose={navigateBack}
+        />
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div className="flex-1 min-h-0 overflow-y-auto pr-1 grid grid-cols-1 md:grid-cols-2 gap-6">
           {/* Story Campaign */}
           <div className="space-y-3">
             <div className="flex items-center gap-2 font-display text-lg font-bold uppercase text-red-400">

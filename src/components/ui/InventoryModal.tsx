@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
-import { X, Wrench, ArrowUpCircle, Hammer, Crosshair } from 'lucide-react';
+import { Wrench, ArrowUpCircle, Hammer, Crosshair } from 'lucide-react';
 import { ATTACHMENTS_META, CRAFT_RECIPES, ITEMS_META, WEAPONS } from '../../data/gameData';
-import { soundEngine } from '../../audio/soundEngine';
 import { useGameStore } from '../../store/useGameStore';
 import { getEffectiveWeaponStats } from '../../store/weaponUtils';
 import { AttachmentId } from '../../types/game';
+import { ModalHeader } from './NavControls';
 
 export const InventoryModal: React.FC = () => {
   const inventory = useGameStore((s) => s.inventory);
@@ -16,7 +16,7 @@ export const InventoryModal: React.FC = () => {
   const skillPoints = useGameStore((s) => s.skillPoints);
   const upgrades = useGameStore((s) => s.upgrades);
 
-  const setScreen = useGameStore((s) => s.setScreen);
+  const navigateBack = useGameStore((s) => s.navigateBack);
   const swapInventorySlots = useGameStore((s) => s.swapInventorySlots);
   const useInventorySlot = useGameStore((s) => s.useInventorySlot);
   const craftRecipe = useGameStore((s) => s.craftRecipe);
@@ -46,25 +46,15 @@ export const InventoryModal: React.FC = () => {
 
   return (
     <div className="fixed inset-0 w-full h-full z-30 flex items-center justify-center p-3 sm:p-4 bg-zinc-950/80 backdrop-blur-md pointer-events-auto overflow-hidden safe-area-pad">
-      <div className="w-full max-w-5xl bg-zinc-900 border border-zinc-800 rounded-xl p-4 sm:p-6 shadow-2xl space-y-4 sm:space-y-5 max-h-[90dvh] overflow-y-auto">
-        <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
-          <div>
-            <h2 className="font-display text-2xl font-bold uppercase text-white">
-              Backpack, Attachments & Workbench
-            </h2>
-            <p className="text-xs text-zinc-400">
-              Drag and drop slots to organize. Click consumables/Power Cells to use, or customize weapon mods.
-            </p>
-          </div>
-          <button
-            onClick={() => { soundEngine.play('uiClick'); setScreen('playing'); }}
-            className="p-2 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
+      <div className="w-full max-w-5xl max-h-[90dvh] flex flex-col bg-zinc-900 border border-zinc-800 rounded-xl p-4 sm:p-6 shadow-2xl gap-4">
+        <ModalHeader
+          title="Backpack, Attachments & Workbench"
+          subtitle="Drag or tap Move/Swap to organize. Click consumables/Power Cells to use, or customize weapon mods."
+          onBack={navigateBack}
+          onClose={navigateBack}
+        />
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="flex-1 min-h-0 overflow-y-auto pr-1 grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Left: Backpack Grid + Weapon Workbench + Perks */}
           <div className="lg:col-span-2 space-y-4">
             <div className="grid grid-cols-4 gap-2.5">

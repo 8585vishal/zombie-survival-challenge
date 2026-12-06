@@ -2,9 +2,10 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Sky, Stars } from '@react-three/drei';
 import { EffectComposer, Bloom, Vignette } from '@react-three/postprocessing';
-import { Physics } from '@react-three/rapier';
+import { Physics, useRapier } from '@react-three/rapier';
 import * as THREE from 'three';
 import { GRAPHICS_PRESETS } from '../../data/gameData';
+import { runtimeState } from '../../store/runtimeState';
 import { useGameStore } from '../../store/useGameStore';
 import { checkWebGLSupport } from '../../utils/webglDetector';
 import { EffectsLayer } from './EffectsLayer';
@@ -79,11 +80,12 @@ export const GameWorld: React.FC = () => {
         <ViewportResizeSync />
         <DayNightLighting shadowSize={preset.shadowSize} enableShadows={preset.enableShadows} />
         <WeatherSystem />
-        <Physics gravity={[0, -20, 0]} paused={screen !== 'playing' || portraitGateActive}>
+        <Physics gravity={[0, -20, 0]} timeStep={1 / 60} paused={screen !== 'playing' || portraitGateActive}>
           <EnvironmentMap />
           {!showMenuBackdrop && <PlayerRig />}
           {!showMenuBackdrop && <ZombieManager />}
           {!showMenuBackdrop && <EffectsLayer />}
+          {import.meta.env.DEV && <DevPerfSampler />}
         </Physics>
         {showMenuBackdrop && <MenuApocalypseScene />}
         {preset.postProcessing && (
@@ -155,11 +157,67 @@ const ViewportResizeSync: React.FC = () => {
   return null;
 };
 
+const DevPerfSampler: React.FC = () => {
+  const { gl, scene } = useThree();
+  const { world } = useRapier();
+  const frameAccumRef = useRef(0);
+  const frameCountRef = useRef(0);
+  const fpsHistoryRef = useRef<number[]>([]);
+
+  useFrame((_, delta) => {
+    frameAccumRef.current += delta;
+    frameCountRef.current += 1;
+    if (frameAccumRef.current < 0.5) return;
+
+    const elapsed = frameAccumRef.current;
+    const count = frameCountRef.current;
+    const fps = Math.round(count / Math.max(0.001, elapsed));
+    const frameMs = (elapsed / Math.max(1, count)) * 1000;
+
+    frameAccumRef.current = 0;
+    frameCountRef.current = 0;
+
+    const hist = fpsHistoryRef.current;
+    hist.push(fps);
+    if (hist.length > 20) hist.shift();
+    const avgFps = Math.round(hist.reduce((a, b) => a + b, 0) / hist.length);
+
+    let activeZombies = 0;
+    for (let i = 0; i < runtimeState.zombies.length; i++) {
+      if (runtimeState.zombies[i].state !== 'dead') activeZombies++;
+    }
+
+    let sceneObjects = 0;
+    scene.traverse(() => {
+      sceneObjects++;
+    });
+
+    const mem = (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory;
+    runtimeState.perf = {
+      fps,
+      avgFps,
+      frameMs,
+      drawCalls: gl.info.render.calls,
+      triangles: gl.info.render.triangles,
+      geometries: gl.info.memory.geometries,
+      textures: gl.info.memory.textures,
+      physicsBodies: world.bodies.len(),
+      activeZombies,
+      activeObjects: sceneObjects,
+      heapMb: mem ? Math.round(mem.usedJSHeapSize / (1024 * 1024)) : null,
+    };
+  });
+
+  return null;
+};
+
 const DayNightLighting: React.FC<{ shadowSize: number; enableShadows: boolean }> = ({
   shadowSize,
   enableShadows,
 }) => {
-  const timeOfDay = useGameStore((s) => s.timeOfDay);
+  // Quantize to ~240 discrete solar buckets so React recalculates only ~1x/sec instead of 60x/sec
+  const timeBucket = useGameStore((s) => Math.floor(s.timeOfDay * 240));
+  const quantizedTod = timeBucket / 240;
   const weather = useGameStore((s) => s.weather);
   const screen = useGameStore((s) => s.screen);
   const sunRef = useRef<THREE.DirectionalLight>(null);
@@ -177,9 +235,8 @@ const DayNightLighting: React.FC<{ shadowSize: number; enableShadows: boolean }>
     sunColor,
     isNight,
   } = useMemo(() => {
-    const sunAngle = timeOfDay * Math.PI * 2;
+    const sunAngle = quantizedTod * Math.PI * 2;
     const sunHeight = Math.sin(sunAngle);
-    // Smooth 24h lighting curve: night (< -0.15), dawn/dusk (-0.15..0.15), full day (> 0.15)
     const dayFactor = THREE.MathUtils.clamp((sunHeight + 0.25) / 0.85, 0, 1);
 
     const nightBg = new THREE.Color('#162134');
@@ -235,9 +292,9 @@ const DayNightLighting: React.FC<{ shadowSize: number; enableShadows: boolean }>
       sunColor: nightPhase ? '#bfdbfe' : isDusk ? '#fdba74' : '#fffbeb',
       isNight: nightPhase,
     };
-  }, [timeOfDay, weather, screen]);
+  }, [quantizedTod, weather, screen]);
 
-  const angle = timeOfDay * Math.PI * 2;
+  const angle = quantizedTod * Math.PI * 2;
   const sunX = Math.cos(angle) * 58;
   const sunY = Math.max(16, Math.abs(Math.sin(angle)) * 58);
 

@@ -1,17 +1,18 @@
 import React from 'react';
-import { ArrowLeft, Shield, Heart, Wrench, Play } from 'lucide-react';
+import { Shield, Heart, Wrench, Play } from 'lucide-react';
 import { CHARACTERS } from '../../data/gameData';
 import { soundEngine } from '../../audio/soundEngine';
 import { useGameStore } from '../../store/useGameStore';
 import { CharacterId } from '../../types/game';
 import { requestEnterLandscapeFullscreen } from '../../utils/deviceDetector';
+import { ModalHeader } from './NavControls';
 
 export const CharacterSelect: React.FC = () => {
   const mode = useGameStore((s) => s.mode);
   const characterId = useGameStore((s) => s.characterId);
   const setMode = useGameStore((s) => s.setMode);
   const setCharacter = useGameStore((s) => s.setCharacter);
-  const setScreen = useGameStore((s) => s.setScreen);
+  const navigateBack = useGameStore((s) => s.navigateBack);
   const startNewGame = useGameStore((s) => s.startNewGame);
   const mobileControls = useGameStore((s) => s.mobileControls);
 
@@ -24,24 +25,16 @@ export const CharacterSelect: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 w-full h-full z-20 flex justify-center p-3 sm:p-6 bg-zinc-950/85 backdrop-blur-md pointer-events-auto overflow-y-auto overflow-x-hidden safe-area-pad">
-      <div className="w-full max-w-4xl my-auto bg-zinc-900/95 border border-zinc-800 rounded-xl p-4 sm:p-6 md:p-8 shadow-2xl space-y-4 sm:space-y-6">
-        <div className="flex items-center justify-between border-b border-zinc-800 pb-4">
-          <div>
-            <h2 className="font-display text-3xl font-bold uppercase tracking-wider text-white">
-              Select Survivor & Mode
-            </h2>
-            <p className="text-sm text-zinc-400">
-              Choose your specialist load-out before entering the quarantine city.
-            </p>
-          </div>
-          <button
-            onClick={() => { soundEngine.play('uiClick'); setScreen('menu'); }}
-            className="flex items-center gap-2 px-3 py-2 rounded bg-zinc-800 hover:bg-zinc-700 text-xs uppercase font-semibold text-zinc-300"
-          >
-            <ArrowLeft className="w-4 h-4" /> Back
-          </button>
-        </div>
+    <div className="fixed inset-0 w-full h-full z-20 flex items-center justify-center p-3 sm:p-6 bg-zinc-950/85 backdrop-blur-md pointer-events-auto overflow-hidden safe-area-pad">
+      <div className="w-full max-w-4xl max-h-[90dvh] flex flex-col bg-zinc-900/95 border border-zinc-800 rounded-xl p-4 sm:p-6 md:p-8 shadow-2xl gap-4 sm:gap-5">
+        <ModalHeader
+          title="Select Survivor & Mode"
+          subtitle="Choose your specialist load-out before entering the quarantine city."
+          onBack={navigateBack}
+          onClose={navigateBack}
+        />
+
+        <div className="flex-1 min-h-0 overflow-y-auto pr-1 space-y-4 sm:space-y-6">
 
         {/* Mode Toggle */}
         <div className="grid grid-cols-2 gap-3">
@@ -118,6 +111,7 @@ export const CharacterSelect: React.FC = () => {
             <Play className="w-5 h-5 fill-current" />
             Deploy to City
           </button>
+        </div>
         </div>
       </div>
     </div>

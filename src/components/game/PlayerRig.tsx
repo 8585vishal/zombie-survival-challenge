@@ -14,6 +14,7 @@ import { useGameStore } from '../../store/useGameStore';
 import { getEffectiveWeaponStats } from '../../store/weaponUtils';
 import { WeaponId } from '../../types/game';
 import { clampCameraPosition, computeCameraAimPoint } from './collisionUtils';
+import { findNearestInteractable } from './interactionRegistry';
 import { WeaponMesh } from './WeaponMesh';
 
 const WEAPON_KEYS: Record<string, WeaponId> = {
@@ -70,6 +71,9 @@ export const PlayerRig: React.FC = () => {
   const deathProgressRef = useRef(0);
   const shoulderSmoothRef = useRef(1);
   const syncAccumRef = useRef(0);
+  const interactAccumRef = useRef(0);
+  const staminaFlushAccumRef = useRef(0);
+  const lastInteractCheckPosRef = useRef({ x: 0, z: 0 });
   const stepAccumRef = useRef(0);
   const walkCycleRef = useRef(0);
   const camPosSmooth = useRef(new THREE.Vector3(0.7, 2.5, 5.2));
@@ -99,25 +103,17 @@ export const PlayerRig: React.FC = () => {
       keysRef.current[e.code] = true;
       const store = useGameStore.getState();
 
-      if (e.code === 'Escape') {
-        if (store.screen === 'playing') {
-          if (document.pointerLockElement) document.exitPointerLock();
-          store.setScreen('paused');
-        } else if (store.screen === 'paused' || store.screen === 'inventory' || store.screen === 'missions') {
-          store.setScreen('playing');
-        }
-        return;
-      }
-
       if (e.code === 'KeyI' && (store.screen === 'playing' || store.screen === 'inventory')) {
         if (store.screen === 'playing' && document.pointerLockElement) document.exitPointerLock();
-        store.setScreen(store.screen === 'playing' ? 'inventory' : 'playing');
+        if (store.screen === 'playing') store.setScreen('inventory');
+        else store.navigateBack();
         return;
       }
 
       if (e.code === 'KeyM' && (store.screen === 'playing' || store.screen === 'missions')) {
         if (store.screen === 'playing' && document.pointerLockElement) document.exitPointerLock();
-        store.setScreen(store.screen === 'playing' ? 'missions' : 'playing');
+        if (store.screen === 'playing') store.setScreen('missions');
+        else store.navigateBack();
         return;
       }
 
@@ -142,6 +138,7 @@ export const PlayerRig: React.FC = () => {
       } else if (e.code === 'KeyR') {
         store.startReload();
       } else if (e.code === 'KeyE') {
+        if (e.repeat) return;
         const msg = store.interactNearby();
         if (msg) store.pushBanner(msg);
       } else if (WEAPON_KEYS[e.code]) {
@@ -207,6 +204,16 @@ export const PlayerRig: React.FC = () => {
       if (useGameStore.getState().screen === 'playing') e.preventDefault();
     };
 
+    const clearHeldInputs = () => {
+      keysRef.current = {};
+      mouseDownLeftRef.current = false;
+      mouseDownRightRef.current = false;
+      semiTriggerConsumedRef.current = false;
+      runtimeState.aiming = false;
+    };
+
+    window.addEventListener('blur', clearHeldInputs);
+    document.addEventListener('visibilitychange', clearHeldInputs);
     window.addEventListener('pointerdown', onPointerDownTrackTouch, { passive: true });
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
@@ -216,6 +223,8 @@ export const PlayerRig: React.FC = () => {
     window.addEventListener('contextmenu', onContextMenu);
 
     return () => {
+      window.removeEventListener('blur', clearHeldInputs);
+      document.removeEventListener('visibilitychange', clearHeldInputs);
       window.removeEventListener('pointerdown', onPointerDownTrackTouch);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
@@ -228,7 +237,14 @@ export const PlayerRig: React.FC = () => {
 
   // Reset physics body & animation state when starting or respawning
   useEffect(() => {
-    if (screen === 'playing' && rbRef.current) {
+    if (screen !== 'playing') {
+      keysRef.current = {};
+      mouseDownLeftRef.current = false;
+      mouseDownRightRef.current = false;
+      runtimeState.aiming = false;
+      return;
+    }
+    if (rbRef.current) {
       deathProgressRef.current = 0;
       const pos = useGameStore.getState().playerPos;
       const cur = rbRef.current.translation();
@@ -312,13 +328,25 @@ export const PlayerRig: React.FC = () => {
       inputLen > 0.15 &&
       !runtimeState.crouching &&
       !runtimeState.aiming;
-    const canSprint = wantsSprint && store.stamina > 2;
+    const canSprint = wantsSprint && runtimeState.stamina > 2;
     runtimeState.sprinting = canSprint;
 
     if (canSprint) {
-      store.consumeStamina(17 * dt);
-    } else {
-      store.regenStamina((15 + staminaRank * 4) * dt);
+      runtimeState.stamina = Math.max(0, runtimeState.stamina - 17 * dt);
+    } else if (runtimeState.stamina < store.maxStamina) {
+      runtimeState.stamina = Math.min(store.maxStamina, runtimeState.stamina + (15 + staminaRank * 4) * dt);
+    }
+    staminaFlushAccumRef.current += dt;
+    if (
+      staminaFlushAccumRef.current >= 0.16 &&
+      Math.abs(runtimeState.stamina - store.stamina) >= 0.35
+    ) {
+      staminaFlushAccumRef.current = 0;
+      if (runtimeState.stamina < store.stamina) {
+        store.consumeStamina(store.stamina - runtimeState.stamina);
+      } else {
+        store.regenStamina(runtimeState.stamina - store.stamina);
+      }
     }
 
     const baseSpeed =
@@ -682,9 +710,33 @@ export const PlayerRig: React.FC = () => {
       muzzleLightRef.current.intensity = flashOn ? 11 : 0;
     }
 
-    // Throttled store position sync (~6 Hz)
+    // Instant spatial interaction lookup (~20 Hz or >0.15m displacement, only writes Zustand on change)
+    interactAccumRef.current += dt;
+    const movedSinceCheck =
+      Math.hypot(pos.x - lastInteractCheckPosRef.current.x, pos.z - lastInteractCheckPosRef.current.z) > 0.15;
+    if (movedSinceCheck || interactAccumRef.current >= 0.08) {
+      interactAccumRef.current = 0;
+      lastInteractCheckPosRef.current.x = pos.x;
+      lastInteractCheckPosRef.current.z = pos.z;
+      const cand = findNearestInteractable(
+        pos.x,
+        pos.z,
+        store.lootNodes,
+        store.survivors,
+        store.doors,
+        store.vehicleRepaired
+      );
+      const nextPrompt = cand?.prompt ?? null;
+      if (nextPrompt !== runtimeState.activeInteractPrompt) {
+        runtimeState.activeInteractPrompt = nextPrompt;
+        runtimeState.activeInteractId = cand?.id ?? null;
+        store.setInteractPrompt(nextPrompt);
+      }
+    }
+
+    // Throttled store position & zone checkpoint sync (~2.5 Hz)
     syncAccumRef.current += dt;
-    if (syncAccumRef.current >= 0.16) {
+    if (syncAccumRef.current >= 0.4) {
       syncAccumRef.current = 0;
       store.syncPlayerPosition(pos.x, pos.y, pos.z);
     }

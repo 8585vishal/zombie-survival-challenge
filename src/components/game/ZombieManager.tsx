@@ -14,9 +14,40 @@ interface PathCacheEntry {
   repathAt: number;
 }
 
+// Shared static Zombie geometries & materials (dramatically reduces GPU memory & draw-call overhead)
+const Z_LEG_GEO = new THREE.CapsuleGeometry(0.1, 0.5, 4, 7);
+const Z_ARM_GEO_STD = new THREE.CapsuleGeometry(0.075, 0.48, 4, 7);
+const Z_ARM_GEO_TANK = new THREE.CapsuleGeometry(0.1, 0.48, 4, 7);
+const Z_TORSO_GEO_STD = new THREE.BoxGeometry(0.54, 0.68, 0.34);
+const Z_TORSO_GEO_TANK = new THREE.BoxGeometry(0.72, 0.68, 0.44);
+const Z_WOUND_GEO_STD = new THREE.BoxGeometry(0.3, 0.34, 0.04);
+const Z_WOUND_GEO_TANK = new THREE.BoxGeometry(0.4, 0.34, 0.04);
+const Z_HEAD_GEO_STD = new THREE.SphereGeometry(0.21, 9, 9);
+const Z_HEAD_GEO_TANK = new THREE.SphereGeometry(0.25, 10, 10);
+const Z_EYE_GEO = new THREE.SphereGeometry(0.042, 5, 5);
+const Z_HP_BAR_GEO = new THREE.BoxGeometry(0.95, 0.09, 0.04);
+const Z_BRUTE_PAD_GEO = new THREE.DodecahedronGeometry(0.26, 0);
+const Z_EXP_CORE_GEO = new THREE.SphereGeometry(0.14, 7, 7);
+const Z_TELEGRAPH_RING_GEO = new THREE.RingGeometry(1.6, 2.2, 24);
+
+const Z_LEG_MAT = new THREE.MeshStandardMaterial({ color: '#1f2937', roughness: 0.92 });
+const Z_WOUND_MAT = new THREE.MeshStandardMaterial({ color: '#7f1d1d', roughness: 0.75 });
+const Z_BRUTE_PAD_MAT = new THREE.MeshStandardMaterial({ color: '#52525b', roughness: 0.55, metalness: 0.45 });
+const Z_EXP_CORE_MAT = new THREE.MeshStandardMaterial({
+  color: '#22d3ee',
+  emissive: '#06b6d4',
+  emissiveIntensity: 1.5,
+});
+const Z_EYE_MAT_STD = new THREE.MeshBasicMaterial({ color: '#ef4444' });
+const Z_EYE_MAT_BOSS = new THREE.MeshBasicMaterial({ color: '#facc15' });
+const Z_EYE_MAT_EXP = new THREE.MeshBasicMaterial({ color: '#22d3ee' });
+const Z_HP_MAT_STD = new THREE.MeshBasicMaterial({ color: '#dc2626' });
+const Z_HP_MAT_BOSS = new THREE.MeshBasicMaterial({ color: '#f59e0b' });
+
 export const ZombieManager: React.FC = () => {
-  const [renderVersion, setRenderVersion] = useState(0);
-  const lastCountRef = useRef(0);
+  // Only forces shallow list reconciliation when zombie count changes (never remounts existing meshes via group key!)
+  const [, setZombieCount] = useState(() => runtimeState.zombies.length);
+  const lastCountRef = useRef(runtimeState.zombies.length);
   const growlTimerRef = useRef(0);
   const pathCacheRef = useRef<Map<string, PathCacheEntry>>(new Map());
 
@@ -26,14 +57,14 @@ export const ZombieManager: React.FC = () => {
     const zombies = runtimeState.zombies;
     if (zombies.length !== lastCountRef.current) {
       lastCountRef.current = zombies.length;
-      setRenderVersion((v) => v + 1);
+      setZombieCount(zombies.length);
     }
 
     if (store.screen !== 'playing' || store.cutscene?.active) return;
 
     const px = runtimeState.playerX;
     const pz = runtimeState.playerZ;
-    const isNight = store.timeOfDay < 0.25 || store.timeOfDay > 0.72;
+    const isNight = Math.sin(runtimeState.timeOfDay * Math.PI * 2) < -0.12;
     const isFog = store.weather === 'fog';
     const crouchFactor = runtimeState.crouching ? 0.56 : 1.0;
     const flashFactor = store.flashlightOn ? 1.24 : 1.0;
@@ -52,6 +83,7 @@ export const ZombieManager: React.FC = () => {
     let closestZombie: ZombieEntity | null = null;
     const cache = pathCacheRef.current;
     let repathsThisFrame = 0;
+    const frameSlot = Math.floor(clock.elapsedTime * 12);
 
     for (let idx = 0; idx < zombies.length; idx++) {
       const z = zombies[idx];
@@ -96,9 +128,13 @@ export const ZombieManager: React.FC = () => {
       if (z.staggerTimer > 0) continue;
 
       const distToPlayer = Math.hypot(px - z.x, pz - z.z);
-      if (z.type !== 'boss' && distToPlayer > 48 && (idx + Math.floor(clock.elapsedTime * 10)) % 3 !== 0) {
+      // Distance-based AI scheduling: skip distant passive zombies except every 4th tick (use 4*dt stride)
+      const isDistant = z.type !== 'boss' && distToPlayer > 42 && z.state !== 'chase' && z.state !== 'attack';
+      if (isDistant && (idx + frameSlot) % 4 !== 0) {
         continue;
       }
+      const stepDt = isDistant ? dt * 4 : dt;
+
       if (distToPlayer < closestAliveDist) {
         closestAliveDist = distToPlayer;
         closestZombie = z;
@@ -161,7 +197,6 @@ export const ZombieManager: React.FC = () => {
             soundEngine.playSpatial('zombieGrowl', z.x, 1.5, z.z);
           }
         }
-        // Trigger ability right as telegraph concludes
         if (z.telegraphTimer > 0 && z.telegraphTimer <= dt * 1.2) {
           z.abilityCooldown = z.bossKind === 'stalker' ? 5.5 : 6.8;
           if (z.bossKind === 'brute') {
@@ -180,13 +215,17 @@ export const ZombieManager: React.FC = () => {
         }
       }
 
-      // Door Bashing when obstructed by closed intact door
-      for (const door of store.doors) {
-        if (!door.isOpen && !door.broken && Math.hypot(z.x - door.x, z.z - door.z) < 2.2 && z.attackCooldown <= 0) {
-          z.attackCooldown = 0.9;
-          z.attackAnimTimer = 0.35;
-          store.damageDoor(door.id, 18);
-          break;
+      // Door Bashing (only check doors for nearby zombies)
+      if (distToPlayer < 48 && z.attackCooldown <= 0) {
+        const liveDoors = runtimeState.doors;
+        for (let di = 0; di < liveDoors.length; di++) {
+          const door = liveDoors[di];
+          if (!door.isOpen && !door.broken && Math.hypot(z.x - door.x, z.z - door.z) < 2.2) {
+            z.attackCooldown = 0.9;
+            z.attackAnimTimer = 0.35;
+            store.damageDoor(door.id, 18);
+            break;
+          }
         }
       }
 
@@ -201,7 +240,6 @@ export const ZombieManager: React.FC = () => {
           store.damagePlayer(z.damage);
         }
       } else if (z.state === 'chase') {
-        // Surround flanking offset when approaching within 3..9m
         let tx = px;
         let tz = pz;
         if (distToPlayer > 3.0 && distToPlayer < 9.5 && z.flankAngle !== 0) {
@@ -214,7 +252,7 @@ export const ZombieManager: React.FC = () => {
           let entry = cache.get(z.id);
           if ((!entry || now >= entry.repathAt || entry.waypoints.length === 0) && repathsThisFrame < 3) {
             repathsThisFrame++;
-            entry = { waypoints: findPath(z.x, z.z, px, pz, 280), repathAt: now + 850 };
+            entry = { waypoints: findPath(z.x, z.z, px, pz, 260), repathAt: now + 850 };
             cache.set(z.id, entry);
           }
           const wp = entry?.waypoints[0];
@@ -233,16 +271,16 @@ export const ZombieManager: React.FC = () => {
             ? 1.45
             : 1.0;
         const moveSpd = z.speed * nightSpeedMult * bossBurst;
-        moveZombieToward(z, tx, tz, moveSpd, zombies, idx, dt);
+        moveZombieToward(z, tx, tz, moveSpd, zombies, idx, stepDt);
       } else if (z.state === 'search') {
-        z.searchTimer -= dt;
+        z.searchTimer -= stepDt;
         const distLast = Math.hypot(z.lastKnownPlayerX - z.x, z.lastKnownPlayerZ - z.z);
         if (distLast > 1.8) {
           let entry = cache.get(z.id);
           if ((!entry || now >= entry.repathAt || entry.waypoints.length === 0) && repathsThisFrame < 2) {
             repathsThisFrame++;
             entry = {
-              waypoints: findPath(z.x, z.z, z.lastKnownPlayerX, z.lastKnownPlayerZ, 240),
+              waypoints: findPath(z.x, z.z, z.lastKnownPlayerX, z.lastKnownPlayerZ, 220),
               repathAt: now + 1300,
             };
             cache.set(z.id, entry);
@@ -251,9 +289,9 @@ export const ZombieManager: React.FC = () => {
           if (Math.hypot(wp[0] - z.x, wp[1] - z.z) < 1.3 && entry && entry.waypoints.length > 0) {
             entry.waypoints.shift();
           }
-          moveZombieToward(z, wp[0], wp[1], z.speed * 0.72 * nightSpeedMult, zombies, idx, dt);
+          moveZombieToward(z, wp[0], wp[1], z.speed * 0.72 * nightSpeedMult, zombies, idx, stepDt);
         } else {
-          z.rotY += dt * 1.4;
+          z.rotY += stepDt * 1.4;
         }
         if (z.searchTimer <= 0 || playerInShelter) {
           z.state = 'return';
@@ -268,7 +306,7 @@ export const ZombieManager: React.FC = () => {
           if ((!entry || now >= entry.repathAt || entry.waypoints.length === 0) && repathsThisFrame < 2) {
             repathsThisFrame++;
             entry = {
-              waypoints: findPath(z.x, z.z, z.homeX, z.homeZ, 220),
+              waypoints: findPath(z.x, z.z, z.homeX, z.homeZ, 200),
               repathAt: now + 1800,
             };
             cache.set(z.id, entry);
@@ -277,10 +315,10 @@ export const ZombieManager: React.FC = () => {
           if (Math.hypot(wp[0] - z.x, wp[1] - z.z) < 1.5 && entry && entry.waypoints.length > 0) {
             entry.waypoints.shift();
           }
-          moveZombieToward(z, wp[0], wp[1], z.speed * 0.5, zombies, idx, dt);
+          moveZombieToward(z, wp[0], wp[1], z.speed * 0.5, zombies, idx, stepDt);
         }
       } else if (z.state === 'idle') {
-        z.idleTimer -= dt;
+        z.idleTimer -= stepDt;
         if (z.idleTimer <= 0) {
           z.state = 'wander';
           z.wanderTargetX = z.homeX + (Math.random() - 0.5) * 20;
@@ -292,7 +330,7 @@ export const ZombieManager: React.FC = () => {
           z.state = 'idle';
           z.idleTimer = 1.4 + Math.random() * 2.8;
         } else {
-          moveZombieToward(z, z.wanderTargetX, z.wanderTargetZ, z.speed * 0.42, zombies, idx, dt);
+          moveZombieToward(z, z.wanderTargetX, z.wanderTargetZ, z.speed * 0.42, zombies, idx, stepDt);
         }
       }
     }
@@ -305,7 +343,7 @@ export const ZombieManager: React.FC = () => {
   });
 
   return (
-    <group key={renderVersion}>
+    <group>
       {runtimeState.zombies.map((z) => (
         <ZombieMesh key={z.id} zombie={z} />
       ))}
@@ -327,14 +365,17 @@ function moveZombieToward(
   let sepX = 0;
   let sepZ = 0;
   const minSep = 1.15 * z.scale;
+  const minSepSq = minSep * minSep;
   for (let i = 0; i < zombies.length; i++) {
     if (i === selfIdx) continue;
     const other = zombies[i];
     if (other.state === 'dead') continue;
     const dx = z.x - other.x;
+    if (dx > minSep || dx < -minSep) continue;
     const dz = z.z - other.z;
+    if (dz > minSep || dz < -minSep) continue;
     const dSq = dx * dx + dz * dz;
-    if (dSq > 0.001 && dSq < minSep * minSep) {
+    if (dSq > 0.001 && dSq < minSepSq) {
       const d = Math.sqrt(dSq);
       const push = (minSep - d) / minSep;
       sepX += (dx / d) * push * 0.85;
@@ -365,8 +406,9 @@ function moveZombieToward(
   }
 }
 
-const ZombieMesh: React.FC<{ zombie: ZombieEntity }> = ({ zombie }) => {
+const ZombieMesh: React.FC<{ zombie: ZombieEntity }> = React.memo(({ zombie }) => {
   const groupRef = useRef<THREE.Group>(null);
+  const torsoMeshRef = useRef<THREE.Mesh>(null);
   const torsoRef = useRef<THREE.Group>(null);
   const legLRef = useRef<THREE.Mesh>(null);
   const legRRef = useRef<THREE.Mesh>(null);
@@ -387,19 +429,46 @@ const ZombieMesh: React.FC<{ zombie: ZombieEntity }> = ({ zombie }) => {
       groupRef.current.visible = false;
       return;
     }
-    // Stalker ambush cloak hides mesh intermittently while sneaking
-    const cloaked = zombie.bossKind === 'stalker' && zombie.stealthTimer > 0 && Math.sin(clock.elapsedTime * 22) > 0;
+
+    const dxP = zombie.x - runtimeState.playerX;
+    const dzP = zombie.z - runtimeState.playerZ;
+    const distSq = dxP * dxP + dzP * dzP;
+    // Distance culling beyond 72m for non-boss infected
+    if (zombie.type !== 'boss' && distSq > 5184) {
+      groupRef.current.visible = false;
+      return;
+    }
+
+    const cloaked =
+      zombie.bossKind === 'stalker' && zombie.stealthTimer > 0 && Math.sin(clock.elapsedTime * 22) > 0;
     groupRef.current.visible = !cloaked;
     groupRef.current.position.set(zombie.x, isCrawler ? 0.34 : 0, zombie.z);
     groupRef.current.rotation.y = zombie.rotY;
+
+    // Limit shadow casting to torso mesh & only when close to player (huge shadow pass savings)
+    if (torsoMeshRef.current) {
+      torsoMeshRef.current.castShadow = distSq < 676; // 26m
+    }
+
+    // Distance LOD: skip limb animation damping beyond 36m
+    if (zombie.state !== 'dead' && distSq > 1296 && zombie.type !== 'boss') {
+      groupRef.current.rotation.x = isCrawler ? 1.18 : 0;
+      groupRef.current.rotation.z = 0;
+      return;
+    }
 
     if (zombie.state === 'dead') {
       const collapse = 1 - zombie.deathTimer / 2.0;
       groupRef.current.rotation.x = Math.min(Math.PI / 2, collapse * 2.4);
       groupRef.current.position.y = 0.24;
     } else {
-      const moving = zombie.state === 'chase' || zombie.state === 'wander' || zombie.state === 'search' || zombie.state === 'return';
-      const gaitFreq = zombie.state === 'chase' ? (zombie.type === 'runner' || zombie.bossKind === 'stalker' ? 12 : 7.5) : 3.8;
+      const moving =
+        zombie.state === 'chase' ||
+        zombie.state === 'wander' ||
+        zombie.state === 'search' ||
+        zombie.state === 'return';
+      const gaitFreq =
+        zombie.state === 'chase' ? (zombie.type === 'runner' || zombie.bossKind === 'stalker' ? 12 : 7.5) : 3.8;
       const gait = moving ? Math.sin(clock.elapsedTime * gaitFreq + zombie.x * 0.5) : 0;
 
       groupRef.current.rotation.x = isCrawler ? 1.18 : zombie.staggerTimer > 0 ? -0.35 : gait * 0.07;
@@ -456,13 +525,23 @@ const ZombieMesh: React.FC<{ zombie: ZombieEntity }> = ({ zombie }) => {
 
   const s = zombie.scale;
   const torsoWidth = isTank ? 0.72 : 0.54;
+  const eyeMat =
+    zombie.bossKind === 'experiment'
+      ? Z_EYE_MAT_EXP
+      : zombie.type === 'boss'
+      ? Z_EYE_MAT_BOSS
+      : Z_EYE_MAT_STD;
 
   return (
     <group ref={groupRef}>
-      {/* Boss Attack Telegraph Warning Ring */}
       {zombie.type === 'boss' && (
-        <mesh ref={telegraphRingRef} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.08, 0]} visible={false}>
-          <ringGeometry args={[1.6, 2.2, 28]} />
+        <mesh
+          ref={telegraphRingRef}
+          geometry={Z_TELEGRAPH_RING_GEO}
+          rotation={[-Math.PI / 2, 0, 0]}
+          position={[0, 0.08, 0]}
+          visible={false}
+        >
           <meshBasicMaterial
             color={zombie.bossKind === 'experiment' ? '#22d3ee' : '#f59e0b'}
             transparent
@@ -472,80 +551,67 @@ const ZombieMesh: React.FC<{ zombie: ZombieEntity }> = ({ zombie }) => {
         </mesh>
       )}
       <group scale={[s, s, s]}>
-        <mesh ref={legLRef} position={[-0.14, 0.42, 0]} castShadow>
-          <capsuleGeometry args={[0.1, 0.5, 4, 8]} />
-          <meshStandardMaterial color="#1f2937" roughness={0.92} />
-        </mesh>
-        <mesh ref={legRRef} position={[0.14, 0.42, 0]} castShadow>
-          <capsuleGeometry args={[0.1, 0.5, 4, 8]} />
-          <meshStandardMaterial color="#1f2937" roughness={0.92} />
-        </mesh>
+        <mesh ref={legLRef} geometry={Z_LEG_GEO} material={Z_LEG_MAT} position={[-0.14, 0.42, 0]} />
+        <mesh ref={legRRef} geometry={Z_LEG_GEO} material={Z_LEG_MAT} position={[0.14, 0.42, 0]} />
 
         <group ref={torsoRef} position={[0, 0.85, 0]}>
-          <mesh position={[0, 0.26, 0]} castShadow>
-            <boxGeometry args={[torsoWidth, 0.68, isTank ? 0.44 : 0.34]} />
+          <mesh
+            ref={torsoMeshRef}
+            geometry={isTank ? Z_TORSO_GEO_TANK : Z_TORSO_GEO_STD}
+            position={[0, 0.26, 0]}
+          >
             <meshStandardMaterial ref={bodyMatRef} color={stats.color} roughness={0.86} />
           </mesh>
-          <mesh position={[0, 0.25, isTank ? 0.23 : 0.18]}>
-            <boxGeometry args={[torsoWidth * 0.55, 0.34, 0.04]} />
-            <meshStandardMaterial color="#7f1d1d" roughness={0.75} />
-          </mesh>
+          <mesh
+            geometry={isTank ? Z_WOUND_GEO_TANK : Z_WOUND_GEO_STD}
+            material={Z_WOUND_MAT}
+            position={[0, 0.25, isTank ? 0.23 : 0.18]}
+          />
 
-          {/* Boss-Distinct Silhouettes & Weak Points */}
           {zombie.bossKind === 'brute' && (
             <>
-              <mesh position={[-0.46, 0.54, 0]} castShadow>
-                <dodecahedronGeometry args={[0.26, 0]} />
-                <meshStandardMaterial color="#52525b" roughness={0.55} metalness={0.45} />
-              </mesh>
-              <mesh position={[0.46, 0.54, 0]} castShadow>
-                <dodecahedronGeometry args={[0.26, 0]} />
-                <meshStandardMaterial color="#52525b" roughness={0.55} metalness={0.45} />
-              </mesh>
+              <mesh geometry={Z_BRUTE_PAD_GEO} material={Z_BRUTE_PAD_MAT} position={[-0.46, 0.54, 0]} />
+              <mesh geometry={Z_BRUTE_PAD_GEO} material={Z_BRUTE_PAD_MAT} position={[0.46, 0.54, 0]} />
             </>
           )}
           {zombie.bossKind === 'experiment' && (
             <>
-              {/* Glowing Dorsal Weakpoint Bio-Cores */}
-              <mesh position={[-0.18, 0.48, -0.24]}>
-                <sphereGeometry args={[0.14, 8, 8]} />
-                <meshStandardMaterial color="#22d3ee" emissive="#06b6d4" emissiveIntensity={1.6} />
-              </mesh>
-              <mesh position={[0.18, 0.48, -0.24]}>
-                <sphereGeometry args={[0.14, 8, 8]} />
-                <meshStandardMaterial color="#22d3ee" emissive="#06b6d4" emissiveIntensity={1.6} />
-              </mesh>
+              <mesh geometry={Z_EXP_CORE_GEO} material={Z_EXP_CORE_MAT} position={[-0.18, 0.48, -0.24]} />
+              <mesh geometry={Z_EXP_CORE_GEO} material={Z_EXP_CORE_MAT} position={[0.18, 0.48, -0.24]} />
             </>
           )}
 
-          <mesh ref={armLRef} position={[-torsoWidth * 0.62, 0.46, 0.2]} rotation={[1.32, 0, 0]} castShadow>
-            <capsuleGeometry args={[isTank ? 0.1 : 0.075, 0.48, 4, 8]} />
+          <mesh
+            ref={armLRef}
+            geometry={isTank ? Z_ARM_GEO_TANK : Z_ARM_GEO_STD}
+            position={[-torsoWidth * 0.62, 0.46, 0.2]}
+            rotation={[1.32, 0, 0]}
+          >
             <meshStandardMaterial color={stats.headColor} roughness={0.85} />
           </mesh>
-          <mesh ref={armRRef} position={[torsoWidth * 0.62, 0.46, 0.2]} rotation={[1.32, 0, 0]} castShadow>
-            <capsuleGeometry args={[isTank ? 0.1 : 0.075, 0.48, 4, 8]} />
+          <mesh
+            ref={armRRef}
+            geometry={isTank ? Z_ARM_GEO_TANK : Z_ARM_GEO_STD}
+            position={[torsoWidth * 0.62, 0.46, 0.2]}
+            rotation={[1.32, 0, 0]}
+          >
             <meshStandardMaterial color={stats.headColor} roughness={0.85} />
           </mesh>
 
-          <mesh position={[0, 0.8, 0.06]} castShadow>
-            <sphereGeometry args={[isTank ? 0.25 : 0.21, 10, 10]} />
+          <mesh geometry={isTank ? Z_HEAD_GEO_TANK : Z_HEAD_GEO_STD} position={[0, 0.8, 0.06]}>
             <meshStandardMaterial ref={headMatRef} color={stats.headColor} roughness={0.82} />
           </mesh>
-          <mesh position={[-0.08, 0.83, 0.25]}>
-            <sphereGeometry args={[0.042, 6, 6]} />
-            <meshBasicMaterial color={zombie.bossKind === 'experiment' ? '#22d3ee' : zombie.type === 'boss' ? '#facc15' : '#ef4444'} />
-          </mesh>
-          <mesh position={[0.08, 0.83, 0.25]}>
-            <sphereGeometry args={[0.042, 6, 6]} />
-            <meshBasicMaterial color={zombie.bossKind === 'experiment' ? '#22d3ee' : zombie.type === 'boss' ? '#facc15' : '#ef4444'} />
-          </mesh>
+          <mesh geometry={Z_EYE_GEO} material={eyeMat} position={[-0.08, 0.83, 0.25]} />
+          <mesh geometry={Z_EYE_GEO} material={eyeMat} position={[0.08, 0.83, 0.25]} />
         </group>
 
-        <mesh ref={hpBarRef} position={[0, 2.25, 0]}>
-          <boxGeometry args={[0.95, 0.09, 0.04]} />
-          <meshBasicMaterial color={zombie.type === 'boss' ? '#f59e0b' : '#dc2626'} />
-        </mesh>
+        <mesh
+          ref={hpBarRef}
+          geometry={Z_HP_BAR_GEO}
+          material={zombie.type === 'boss' ? Z_HP_MAT_BOSS : Z_HP_MAT_STD}
+          position={[0, 2.25, 0]}
+        />
       </group>
     </group>
   );
-};
+});

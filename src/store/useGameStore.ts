@@ -17,6 +17,7 @@ import {
   getZoneAtPosition,
 } from '../data/gameData';
 import { soundEngine } from '../audio/soundEngine';
+import { findNearestInteractable } from '../components/game/interactionRegistry';
 import { raycastWorldObstacles, steerAroundObstacles } from '../components/game/collisionUtils';
 import { runtimeState } from './runtimeState';
 import { validateSavePayload } from './saveManager';
@@ -53,6 +54,53 @@ import {
 
 const SAVE_KEY = 'zombie_survival_challenge_save_v1';
 const INVENTORY_SIZE = 16;
+
+let pendingSurvivalDt = 0;
+let survivorSyncAccum = 0;
+let deferredSaveTimer: number | null = null;
+
+function scheduleSave(get: () => GameStore) {
+  if (typeof window === 'undefined') return;
+  if (deferredSaveTimer !== null) {
+    window.clearTimeout(deferredSaveTimer);
+  }
+  deferredSaveTimer = window.setTimeout(() => {
+    deferredSaveTimer = null;
+    get().saveGame();
+  }, 50);
+}
+
+function insertItemsIntoSlots(
+  baseInv: InventorySlot[],
+  entries: { id: ResourceId; quantity: number }[]
+): InventorySlot[] {
+  const inv = baseInv.map((sl) => ({ ...sl }));
+  for (const entry of entries) {
+    if (entry.quantity <= 0) continue;
+    const maxStack = ITEMS_META[entry.id].maxStack;
+    let remaining = entry.quantity;
+    for (const sl of inv) {
+      if (sl.itemId === entry.id && sl.quantity < maxStack) {
+        const add = Math.min(remaining, maxStack - sl.quantity);
+        sl.quantity += add;
+        remaining -= add;
+        if (remaining <= 0) break;
+      }
+    }
+    if (remaining > 0) {
+      for (const sl of inv) {
+        if (!sl.itemId) {
+          const add = Math.min(remaining, maxStack);
+          sl.itemId = entry.id;
+          sl.quantity = add;
+          remaining -= add;
+          if (remaining <= 0) break;
+        }
+      }
+    }
+  }
+  return inv;
+}
 
 function createEmptyInventory(): InventorySlot[] {
   return Array.from({ length: INVENTORY_SIZE }, (_, i) => ({
@@ -173,6 +221,7 @@ function createMissionSteps(missionIndex: number): MissionStep[] {
 export interface GameStore {
   screen: ScreenState;
   previousScreen: ScreenState;
+  screenHistory: ScreenState[];
   mode: GameMode;
   characterId: CharacterId;
   hasSave: boolean;
@@ -242,6 +291,7 @@ export interface GameStore {
   achievements: Achievement[];
   dailyChallenges: DailyChallenge[];
   bannerMessage: string | null;
+  interactPrompt: string | null;
 
   // Settings
   graphicsQuality: GraphicsQuality;
@@ -269,6 +319,7 @@ export interface GameStore {
   rechargeFlashlightWithBattery: () => boolean;
   cycleWeather: () => void;
   setScreen: (screen: ScreenState) => void;
+  navigateBack: () => void;
   setMode: (mode: GameMode) => void;
   setCharacter: (id: CharacterId) => void;
   startNewGame: (mode: GameMode, charId: CharacterId) => void;
@@ -279,6 +330,7 @@ export interface GameStore {
   dismissRadio: () => void;
 
   // Gameplay ticks & updates
+  setInteractPrompt: (prompt: string | null) => void;
   syncPlayerPosition: (x: number, y: number, z: number) => void;
   tickSurvival: (dt: number) => void;
   consumeStamina: (amount: number) => void;
@@ -391,6 +443,7 @@ function readSaveExists(): boolean {
 export const useGameStore = create<GameStore>((set, get) => ({
   screen: 'menu',
   previousScreen: 'menu',
+  screenHistory: [],
   mode: 'story',
   characterId: 'ranger',
   hasSave: readSaveExists(),
@@ -454,6 +507,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   achievements: INITIAL_ACHIEVEMENTS.map((a) => ({ ...a })),
   dailyChallenges: INITIAL_DAILIES.map((d) => ({ ...d })),
   bannerMessage: null,
+  interactPrompt: null,
 
   graphicsQuality: savedSettings.graphicsQuality ?? initialDevice.recommendedQuality,
   musicVolume: savedSettings.musicVolume ?? 0.45,
@@ -556,10 +610,56 @@ export const useGameStore = create<GameStore>((set, get) => ({
       runtimeState.touchSprint = false;
       runtimeState.aiming = false;
     }
-    set((s) => ({
-      previousScreen: s.screen === 'playing' || s.screen === 'menu' ? s.screen : s.previousScreen,
-      screen,
-    }));
+    set((s) => {
+      if (s.screen === screen) return s;
+      // Returning to root Menu or active Playing resets stack cleanly
+      if (screen === 'menu' || screen === 'playing') {
+        return {
+          previousScreen: screen,
+          screenHistory: [],
+          screen,
+        };
+      }
+      // Prevent circular / duplicate screens stacking in history
+      const existingIdx = s.screenHistory.indexOf(screen);
+      const nextHistory =
+        existingIdx >= 0 ? s.screenHistory.slice(0, existingIdx) : [...s.screenHistory, s.screen];
+      return {
+        previousScreen: s.screen === 'playing' || s.screen === 'menu' ? s.screen : s.previousScreen,
+        screenHistory: nextHistory,
+        screen,
+      };
+    });
+  },
+
+  navigateBack: () => {
+    const s = get();
+    if (s.screen === 'menu' || s.screen === 'playing') return;
+
+    const history = [...s.screenHistory];
+    const popped = history.pop();
+    const target: ScreenState =
+      popped ??
+      (s.screen === 'paused' || s.screen === 'inventory'
+        ? 'playing'
+        : s.previousScreen === 'playing'
+        ? 'playing'
+        : 'menu');
+
+    if (target !== 'playing') {
+      runtimeState.touchMoveX = 0;
+      runtimeState.touchMoveY = 0;
+      runtimeState.touchFire = false;
+      runtimeState.touchJump = false;
+      runtimeState.touchSprint = false;
+      runtimeState.aiming = false;
+    }
+
+    set({
+      screen: target,
+      screenHistory: target === 'menu' || target === 'playing' ? [] : history,
+      previousScreen: history.length > 0 ? history[history.length - 1] : target === 'playing' ? 'playing' : 'menu',
+    });
   },
 
   setMode: (mode) => set({ mode }),
@@ -595,8 +695,20 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const m0 = STORY_MISSIONS[0];
     const now = performance.now();
 
+    pendingSurvivalDt = 0;
+    survivorSyncAccum = 0;
+    runtimeState.stamina = 100 + char.maxStaminaBonus;
+    runtimeState.maxStamina = 100 + char.maxStaminaBonus;
+    runtimeState.timeOfDay = 0.35;
+    runtimeState.lastInteractAt = 0;
+    runtimeState.activeInteractPrompt = null;
+    runtimeState.survivorTransforms = {};
+
     set((prev) => ({
       screen: 'playing',
+      previousScreen: 'playing',
+      screenHistory: [],
+      interactPrompt: null,
       portraitPromptDismissed: prev.hasEnteredLandscape ? prev.portraitPromptDismissed : false,
       mode,
       characterId: charId,
@@ -692,6 +804,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
         ...validated,
         inventory: validated.inventory ?? prev.inventory,
         screen: 'playing',
+        previousScreen: 'playing',
+        screenHistory: [],
         portraitPromptDismissed: prev.hasEnteredLandscape ? prev.portraitPromptDismissed : false,
         tracers: [],
         impactBursts: [],
@@ -710,8 +824,13 @@ export const useGameStore = create<GameStore>((set, get) => ({
     runtimeState.playerY = 1.2;
     runtimeState.playerZ = 0;
     soundEngine.startAmbience();
+    runtimeState.stamina = s.maxStamina;
+    runtimeState.timeOfDay = s.timeOfDay;
     set({
       screen: 'playing',
+      previousScreen: 'playing',
+      screenHistory: [],
+      interactPrompt: null,
       hp: s.maxHp,
       stamina: s.maxStamina,
       hunger: Math.max(60, s.hunger),
@@ -776,6 +895,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
     }
   },
 
+  setInteractPrompt: (prompt) =>
+    set((s) => (s.interactPrompt === prompt ? s : { interactPrompt: prompt })),
+
   syncPlayerPosition: (x, y, z) => {
     const zone = getZoneAtPosition(x, z);
     const s = get();
@@ -810,19 +932,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
       }
     }
 
-    const zombiesSnapshot = runtimeState.zombies.map((zb) => ({
-      id: zb.id,
-      x: zb.x,
-      z: zb.z,
-      type: zb.type,
-      bossKind: zb.bossKind,
-      alive: zb.state !== 'dead',
-    }));
-
     set({
       playerPos: [x, y, z],
       currentZone: zone,
-      zombiesSnapshot,
       ...(changed ? { missionSteps: updatedSteps } : {}),
     });
 
@@ -836,20 +948,48 @@ export const useGameStore = create<GameStore>((set, get) => ({
     if (s.screen !== 'playing') return;
 
     const now = performance.now();
-    const nextSeconds = s.survivalSeconds + dt;
-    let nextTod = s.timeOfDay + dt / Math.max(30, s.dayDurationSeconds);
-    let nextDay = s.survivalDay;
-    if (nextTod >= 1) {
-      nextTod -= 1;
-      nextDay += 1;
+    pendingSurvivalDt += dt;
+
+    // Smoothly advance live 60 FPS timeOfDay without forcing 60 FPS React renders
+    let liveTod = runtimeState.timeOfDay + dt / Math.max(30, s.dayDurationSeconds);
+    let dayRolled = false;
+    if (liveTod >= 1) {
+      liveTod -= 1;
+      dayRolled = true;
     }
+    runtimeState.timeOfDay = liveTod;
+
+    const cutsceneExpired = Boolean(s.cutscene && now >= s.cutscene.endsAt);
+    const radioExpired = Boolean(s.radioMessage && now >= s.radioMessage.expiresAt);
+    const willCycleWeather =
+      Math.floor((s.survivalSeconds + pendingSurvivalDt) / 38) > Math.floor(s.survivalSeconds / 38);
+    const willAutoBattery =
+      s.flashlightOn && s.flashlightBattery - pendingSurvivalDt * 1.75 <= 0;
+
+    // Only flush React state at ~2 Hz (0.45s) unless a discrete event occurs
+    if (
+      !dayRolled &&
+      !cutsceneExpired &&
+      !radioExpired &&
+      !willCycleWeather &&
+      !willAutoBattery &&
+      pendingSurvivalDt < 0.45
+    ) {
+      return;
+    }
+
+    const stepDt = pendingSurvivalDt;
+    pendingSurvivalDt = 0;
+
+    const nextSeconds = s.survivalSeconds + stepDt;
+    const nextDay = dayRolled ? s.survivalDay + 1 : s.survivalDay;
 
     // Flashlight battery drain (reduced when equipped with tactical light module)
     let nextBattery = s.flashlightBattery;
     let nextFlashOn = s.flashlightOn;
     if (s.flashlightOn) {
       const hasMod = s.weaponAttachments[s.equippedWeapon]?.includes('tactical_light');
-      nextBattery = Math.max(0, nextBattery - dt * (hasMod ? 1.15 : 1.75));
+      nextBattery = Math.max(0, nextBattery - stepDt * (hasMod ? 1.15 : 1.75));
       if (nextBattery <= 0) {
         if (s.getItemCount('battery') > 0) {
           s.removeItem('battery', 1);
@@ -873,10 +1013,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
       );
     }
 
-    if (nextWeather === 'thunderstorm' && Math.random() < dt * 0.16) {
+    if (nextWeather === 'thunderstorm' && Math.random() < stepDt * 0.16) {
       runtimeState.lightningFlash = 1.0;
       soundEngine.play('thunder');
-    } else if (Math.random() < dt * 0.035) {
+    } else if (Math.random() < stepDt * 0.035) {
       const ang = Math.random() * Math.PI * 2;
       soundEngine.playSpatial(
         'distantScream',
@@ -886,18 +1026,17 @@ export const useGameStore = create<GameStore>((set, get) => ({
       );
     }
 
-    // Clear expired cutscene / radio dialogue
-    const nextCutscene = s.cutscene && now >= s.cutscene.endsAt ? null : s.cutscene;
-    const nextRadio = s.radioMessage && now >= s.radioMessage.expiresAt ? null : s.radioMessage;
+    const nextCutscene = cutsceneExpired ? null : s.cutscene;
+    const nextRadio = radioExpired ? null : s.radioMessage;
 
-    const nextHunger = Math.max(0, s.hunger - dt * 0.25);
-    const nextThirst = Math.max(0, s.thirst - dt * 0.32);
+    const nextHunger = Math.max(0, s.hunger - stepDt * 0.25);
+    const nextThirst = Math.max(0, s.thirst - stepDt * 0.32);
 
     let nextHp = s.hp;
     if (nextHunger <= 0 || nextThirst <= 0) {
-      nextHp = Math.max(0, nextHp - dt * 2.0);
+      nextHp = Math.max(0, nextHp - stepDt * 2.0);
     } else if (s.currentZone === 'shelter' && nextHunger > 40 && nextThirst > 40) {
-      nextHp = Math.min(s.maxHp, nextHp + dt * 1.5);
+      nextHp = Math.min(s.maxHp, nextHp + stepDt * 1.5);
     }
 
     // Endless escalating boss & horde waves
@@ -971,7 +1110,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     set({
       survivalSeconds: nextSeconds,
       bestSurvivalSeconds: Math.max(s.bestSurvivalSeconds, nextSeconds),
-      timeOfDay: nextTod,
+      timeOfDay: liveTod,
       survivalDay: nextDay,
       weather: nextWeather,
       flashlightBattery: nextBattery,
@@ -985,8 +1124,17 @@ export const useGameStore = create<GameStore>((set, get) => ({
     });
   },
 
-  consumeStamina: (amount) => set((s) => ({ stamina: Math.max(0, s.stamina - amount) })),
-  regenStamina: (amount) => set((s) => ({ stamina: Math.min(s.maxStamina, s.stamina + amount) })),
+  consumeStamina: (amount) =>
+    set((s) => {
+      const next = Math.max(0, s.stamina - amount);
+      return Math.abs(next - s.stamina) < 0.01 ? s : { stamina: next };
+    }),
+
+  regenStamina: (amount) =>
+    set((s) => {
+      if (s.stamina >= s.maxStamina) return s;
+      return { stamina: Math.min(s.maxStamina, s.stamina + amount) };
+    }),
 
   damagePlayer: (amount) => {
     const s = get();
@@ -1400,13 +1548,20 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
 
   interactNearby: () => {
+    const now = performance.now();
+    if (now - runtimeState.lastInteractAt < 90) return null;
+    runtimeState.lastInteractAt = now;
+
     const s = get();
+    if (s.screen !== 'playing' || s.cutscene?.active) return null;
+
     const px = runtimeState.playerX;
     const pz = runtimeState.playerZ;
+    const target = findNearestInteractable(px, pz, s.lootNodes, s.survivors, s.doors, s.vehicleRepaired);
+    if (!target) return null;
 
     // 1. Extraction Chopper Repair (Mission 6)
-    const distEscape = Math.hypot(px - 40, pz - 48);
-    if (distEscape < 6.2 && !s.vehicleRepaired) {
+    if (target.kind === 'escape') {
       const fuelCount = s.getItemCount('fuel');
       if (fuelCount >= 2) {
         s.removeItem('fuel', 2);
@@ -1417,6 +1572,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         set({
           vehicleRepaired: true,
           missionSteps: nextSteps,
+          interactPrompt: null,
           bannerMessage: 'Extraction Chopper Fueled & Ready!',
         });
         checkAndAdvanceMission(get, set);
@@ -1426,36 +1582,42 @@ export const useGameStore = create<GameStore>((set, get) => ({
     }
 
     // 2. Downed Companion Revival
-    const downedIdx = s.survivors.findIndex(
-      (sv) => sv.state === 'downed' && Math.hypot(px - sv.x, pz - sv.z) < 4.2
-    );
-    if (downedIdx >= 0) {
+    if (target.kind === 'revive') {
+      const idx = s.survivors.findIndex((sv) => sv.id === target.id && sv.state === 'downed');
+      if (idx < 0) return null;
       const nextSurv = s.survivors.map((sv, i) =>
-        i === downedIdx ? { ...sv, state: 'following' as const, hp: Math.round(sv.maxHp * 0.7) } : sv
+        i === idx ? { ...sv, state: 'following' as const, hp: Math.round(sv.maxHp * 0.7) } : sv
       );
       soundEngine.play('pickup');
+      const nextCandidate = findNearestInteractable(px, pz, s.lootNodes, nextSurv, s.doors, s.vehicleRepaired);
+      runtimeState.activeInteractPrompt = nextCandidate?.prompt ?? null;
       set({
         survivors: nextSurv,
-        bannerMessage: `Revived ${nextSurv[downedIdx].name}!`,
+        interactPrompt: runtimeState.activeInteractPrompt,
+        bannerMessage: `Revived ${nextSurv[idx].name}!`,
       });
-      return `Revived ${nextSurv[downedIdx].name}!`;
+      return `Revived ${nextSurv[idx].name}!`;
     }
 
     // 3. Rescue Trapped Survivors (Requires nearby infected cleared!)
-    const survIdx = s.survivors.findIndex(
-      (sv) => sv.state === 'trapped' && Math.hypot(px - sv.x, pz - sv.z) < 4.5
-    );
-    if (survIdx >= 0) {
+    if (target.kind === 'rescue') {
+      const survIdx = s.survivors.findIndex((sv) => sv.id === target.id && sv.state === 'trapped');
+      if (survIdx < 0) return null;
       const sv = s.survivors[survIdx];
-      const nearbyThreats = runtimeState.zombies.filter(
-        (z) => z.state !== 'dead' && Math.hypot(z.x - sv.x, z.z - sv.z) < 9.5
-      );
-      if (nearbyThreats.length > 0) {
-        return `Clear ${nearbyThreats.length} nearby zombie(s) before rescuing ${sv.name}!`;
+      let nearbyCount = 0;
+      for (let i = 0; i < runtimeState.zombies.length; i++) {
+        const z = runtimeState.zombies[i];
+        if (z.state !== 'dead' && Math.hypot(z.x - sv.x, z.z - sv.z) < 9.5) {
+          nearbyCount++;
+        }
+      }
+      if (nearbyCount > 0) {
+        return `Clear ${nearbyCount} nearby zombie(s) before rescuing ${sv.name}!`;
       }
       const updatedSurvivors = s.survivors.map((item, i) =>
         i === survIdx ? { ...item, state: 'following' as const, command: s.companionCommand } : item
       );
+      runtimeState.survivorTransforms[sv.id] = { x: sv.x, z: sv.z, rotY: 0, moving: false };
       soundEngine.play('pickup');
       const rescuedCount = updatedSurvivors.filter((item) => item.state !== 'trapped').length;
       const nextSteps = s.missionSteps.map((st) =>
@@ -1464,45 +1626,54 @@ export const useGameStore = create<GameStore>((set, get) => ({
       const achievements = s.achievements.map((a) =>
         a.id === 'savior' ? { ...a, unlocked: true } : a
       );
+      const nextCandidate = findNearestInteractable(
+        px,
+        pz,
+        s.lootNodes,
+        updatedSurvivors,
+        s.doors,
+        s.vehicleRepaired
+      );
+      runtimeState.activeInteractPrompt = nextCandidate?.prompt ?? null;
       set({
         survivors: updatedSurvivors,
         missionSteps: nextSteps,
         achievements,
+        interactPrompt: runtimeState.activeInteractPrompt,
         radioMessage: {
           speaker: sv.name.toUpperCase(),
           text: sv.dialogue,
-          expiresAt: performance.now() + 7500,
+          expiresAt: now + 7500,
         },
         bannerMessage: `${sv.name} (${sv.role}) joined you!`,
       });
       checkAndAdvanceMission(get, set);
-      get().saveGame();
+      scheduleSave(get);
       return `Rescued ${sv.name}!`;
     }
 
     // 4. Interactive Doors
-    const nearDoor = s.doors.find((d) => !d.broken && Math.hypot(px - d.x, pz - d.z) < 4.2);
-    if (nearDoor) {
+    if (target.kind === 'door') {
+      const door = s.doors.find((d) => d.id === target.id && !d.broken);
+      if (!door) return null;
       const nextDoors = s.doors.map((d) =>
-        d.id === nearDoor.id ? { ...d, isOpen: !d.isOpen } : d
+        d.id === door.id ? { ...d, isOpen: !d.isOpen } : d
       );
       runtimeState.doors = nextDoors;
       soundEngine.play('uiClick');
-      set({ doors: nextDoors });
-      return `${nearDoor.isOpen ? 'Closed' : 'Opened'} ${nearDoor.label}`;
+      const nextCandidate = findNearestInteractable(px, pz, s.lootNodes, s.survivors, nextDoors, s.vehicleRepaired);
+      runtimeState.activeInteractPrompt = nextCandidate?.prompt ?? null;
+      set({ doors: nextDoors, interactPrompt: runtimeState.activeInteractPrompt });
+      return `${door.isOpen ? 'Closed' : 'Opened'} ${door.label}`;
     }
 
-    // 5. Loot Crates
-    const loot = s.lootNodes.find(
-      (n) => !n.collected && Math.hypot(px - n.x, pz - n.z) < 4.2
-    );
+    // 5. Instant Loot Crate Collection (atomic single store update + async save)
+    const loot = s.lootNodes.find((n) => n.id === target.id && !n.collected);
     if (!loot) return null;
 
     soundEngine.play('pickup');
     const updatedLoot = s.lootNodes.map((n) => (n.id === loot.id ? { ...n, collected: true } : n));
-    for (const item of loot.items) {
-      s.addItem(item.id, item.quantity);
-    }
+    const updatedInv = insertItemsIntoSlots(s.inventory, loot.items);
 
     let unlockedWeapons = s.unlockedWeapons;
     let equippedWeapon = s.equippedWeapon;
@@ -1520,7 +1691,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const medCount = loot.items.find((i) => i.id === 'medkit')?.quantity ?? 0;
     const fuelCount = loot.items.find((i) => i.id === 'fuel')?.quantity ?? 0;
 
-    const nextSteps = get().missionSteps.map((st) => {
+    const nextSteps = s.missionSteps.map((st) => {
       if (st.type === 'collect_weapon' && loot.grantWeapon) {
         return { ...st, progress: Math.min(st.target, st.progress + 1) };
       }
@@ -1536,7 +1707,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       return st;
     });
 
-    const dailyChallenges = get().dailyChallenges.map((d) => {
+    const dailyChallenges = s.dailyChallenges.map((d) => {
       if (d.id === 'daily_loot' && !d.completed) {
         const p = Math.min(d.target, d.progress + 1);
         return { ...d, progress: p, completed: p >= d.target };
@@ -1544,41 +1715,56 @@ export const useGameStore = create<GameStore>((set, get) => ({
       return d;
     });
 
+    const nextCandidate = findNearestInteractable(
+      px,
+      pz,
+      updatedLoot,
+      s.survivors,
+      s.doors,
+      s.vehicleRepaired
+    );
+    runtimeState.activeInteractPrompt = nextCandidate?.prompt ?? null;
+
     set({
       lootNodes: updatedLoot,
+      inventory: updatedInv,
       unlockedWeapons,
       equippedWeapon,
       unlockedAttachments,
       missionSteps: nextSteps,
       dailyChallenges,
+      interactPrompt: runtimeState.activeInteractPrompt,
       bannerMessage: loot.grantAttachment
         ? `Collected ${loot.label} (+${ATTACHMENTS_META[loot.grantAttachment].name})!`
         : `Collected ${loot.label}!`,
     });
     checkAndAdvanceMission(get, set);
-    get().saveGame();
+    scheduleSave(get);
     return `Collected ${loot.label}`;
   },
 
   updateSurvivors: (dt) => {
     const s = get();
     if (s.screen !== 'playing') return;
-    let anyChanged = false;
+    let hasFollower = false;
+    let stateEvent = false;
     let newlyRescued = false;
+    let downedMsg: string | null = null;
     const now = performance.now();
     const newTracers: TracerEffect[] = [];
 
-    const updated = s.survivors.map((sv, idx) => {
-      if (sv.state !== 'following') return sv;
-      anyChanged = true;
+    for (let idx = 0; idx < s.survivors.length; idx++) {
+      const sv = s.survivors[idx];
+      if (sv.state !== 'following') continue;
+      hasFollower = true;
 
       let nx = sv.x;
       let nz = sv.z;
       let nextCd = Math.max(0, sv.fireCooldown - dt);
       let nextHp = sv.hp;
-      let nextState: SurvivorNpc['state'] = sv.state;
+      let rotY = runtimeState.survivorTransforms[sv.id]?.rotY ?? 0;
+      let moving = false;
 
-      // Companion Movement by Command (with obstacle steering!)
       const angleSlot = idx * 1.4 + 0.6;
       const goalX =
         sv.command === 'return'
@@ -1600,66 +1786,86 @@ export const useGameStore = create<GameStore>((set, get) => ({
           const spd = sv.command === 'return' ? 6.5 : Math.min(6.4, Math.max(2.5, dGoal * 1.9));
           nx += sx * spd * dt;
           nz += sz * spd * dt;
+          rotY = Math.atan2(sx, sz);
+          moving = true;
         }
       }
 
       // Companion Combat Assist (shoots closest active zombie within 20m)
       let nearestZb: ZombieEntity | null = null;
       let nearestDist = 20;
-      for (const zb of runtimeState.zombies) {
+      for (let zi = 0; zi < runtimeState.zombies.length; zi++) {
+        const zb = runtimeState.zombies[zi];
         if (zb.state === 'dead') continue;
         const d = Math.hypot(zb.x - nx, zb.z - nz);
         if (d < nearestDist) {
           nearestDist = d;
           nearestZb = zb;
         }
-        // Take contact damage if zombie closes on companion
         if (d < 1.55) {
           nextHp = Math.max(0, nextHp - zb.damage * 0.35 * dt);
         }
       }
 
       if (nextHp <= 0) {
-        nextState = 'downed';
-        nextHp = 0;
-        set({ bannerMessage: `${sv.name} is DOWN! Approach and press [E] to revive.` });
-      } else if (nearestZb && nextCd <= 0 && (sv.command === 'attack' || nearestDist < 15)) {
-        nextCd = 1.15;
-        nearestZb.hp -= 18;
-        nearestZb.hitFlash = 0.12;
-        if (nearestZb.hp <= 0) {
-          nearestZb.hp = 0;
-          nearestZb.state = 'dead';
-          nearestZb.deathTimer = 2.0;
-          nearestZb.respawnTimer = nearestZb.type === 'boss' ? 9999 : 18;
+        sv.state = 'downed';
+        sv.hp = 0;
+        sv.x = nx;
+        sv.z = nz;
+        stateEvent = true;
+        downedMsg = `${sv.name} is DOWN! Approach and press [E] to revive.`;
+      } else {
+        if (nearestZb && nextCd <= 0 && (sv.command === 'attack' || nearestDist < 15)) {
+          nextCd = 1.15;
+          nearestZb.hp -= 18;
+          nearestZb.hitFlash = 0.12;
+          if (nearestZb.hp <= 0) {
+            nearestZb.hp = 0;
+            nearestZb.state = 'dead';
+            nearestZb.deathTimer = 2.0;
+            nearestZb.respawnTimer = nearestZb.type === 'boss' ? 9999 : 18;
+          }
+          newTracers.push({
+            id: `ctr_${sv.id}_${now}`,
+            from: [nx, 1.35, nz],
+            to: [nearestZb.x, 1.1, nearestZb.z],
+            color: '#38bdf8',
+            createdAt: now,
+          });
         }
-        newTracers.push({
-          id: `ctr_${sv.id}_${now}`,
-          from: [nx, 1.35, nz],
-          to: [nearestZb.x, 1.1, nearestZb.z],
-          color: '#38bdf8',
-          createdAt: now,
-        });
+        sv.x = nx;
+        sv.z = nz;
+        sv.hp = nextHp;
+        sv.fireCooldown = nextCd;
+
+        if (Math.hypot(nx, nz) < 8.5 && (sv.command === 'return' || s.currentMissionIndex === 5)) {
+          sv.state = 'rescued';
+          newlyRescued = true;
+          stateEvent = true;
+        }
       }
 
-      if (Math.hypot(nx, nz) < 8.5 && (sv.command === 'return' || s.currentMissionIndex === 5)) {
-        newlyRescued = true;
-        return { ...sv, x: nx, z: nz, hp: nextHp, fireCooldown: nextCd, state: 'rescued' as const };
-      }
+      runtimeState.survivorTransforms[sv.id] = { x: nx, z: nz, rotY, moving };
+    }
 
-      return { ...sv, x: nx, z: nz, hp: nextHp, fireCooldown: nextCd, state: nextState };
-    });
+    if (!hasFollower) return;
 
-    if (!anyChanged && newTracers.length === 0) return;
+    survivorSyncAccum += dt;
+    const periodicSync = survivorSyncAccum >= 1.2;
+    if (periodicSync) survivorSyncAccum = 0;
+
+    if (!stateEvent && newTracers.length === 0 && !periodicSync) return;
+
+    const syncedSurvivors = s.survivors.map((sv) => ({ ...sv }));
 
     if (newlyRescued) {
-      const rescuedTotal = updated.filter((sv) => sv.state === 'rescued').length;
+      const rescuedTotal = syncedSurvivors.filter((sv) => sv.state === 'rescued').length;
       const nextSteps = s.missionSteps.map((st) =>
         st.type === 'escort_shelter' ? { ...st, progress: Math.min(st.target, rescuedTotal) } : st
       );
       soundEngine.play('missionComplete');
       set((prev) => ({
-        survivors: updated,
+        survivors: syncedSurvivors,
         missionSteps: nextSteps,
         ...(newTracers.length ? { tracers: [...prev.tracers.slice(-14), ...newTracers] } : {}),
         bannerMessage: 'Survivor escorted safely to Survival Shelter!',
@@ -1667,7 +1873,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
       checkAndAdvanceMission(get, set);
     } else {
       set((prev) => ({
-        survivors: updated,
+        survivors: syncedSurvivors,
+        ...(downedMsg ? { bannerMessage: downedMsg } : {}),
         ...(newTracers.length ? { tracers: [...prev.tracers.slice(-14), ...newTracers] } : {}),
       }));
     }

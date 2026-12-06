@@ -19,8 +19,46 @@ import {
   getGroundTerrainMaps,
   getRustedMetalMaps,
 } from '../../graphics/pbrTextures';
+import { runtimeState } from '../../store/runtimeState';
 import { useGameStore } from '../../store/useGameStore';
-import { MapBuilding, MapVehicle, WorldDoor } from '../../types/game';
+import { MapBuilding, MapVehicle, SurvivorNpc, WorldDoor } from '../../types/game';
+
+// Shared static environment geometries & materials to eliminate redundant GPU objects
+const TREE_TRUNK_GEO = new THREE.CylinderGeometry(0.26, 0.48, 3.3, 7);
+const TREE_CONE_1_GEO = new THREE.ConeGeometry(2.3, 3.1, 7);
+const TREE_CONE_2_GEO = new THREE.ConeGeometry(1.8, 2.8, 7);
+const TREE_CONE_3_GEO = new THREE.ConeGeometry(1.15, 2.2, 7);
+const TREE_TRUNK_MAT = new THREE.MeshStandardMaterial({ color: '#3b2618', roughness: 0.96 });
+const TREE_LEAF_1_MAT = new THREE.MeshStandardMaterial({ color: '#112a18', roughness: 0.92 });
+const TREE_LEAF_2_MAT = new THREE.MeshStandardMaterial({ color: '#153820', roughness: 0.9 });
+const TREE_LEAF_3_MAT = new THREE.MeshStandardMaterial({ color: '#1a4728', roughness: 0.88 });
+
+const LOOT_BODY_GEO = new THREE.BoxGeometry(0.92, 0.68, 0.92);
+const LOOT_LID_GEO = new THREE.BoxGeometry(0.96, 0.1, 0.96);
+const LOOT_BAND_GEO = new THREE.BoxGeometry(0.96, 0.15, 0.96);
+const LOOT_BODY_MAT = new THREE.MeshStandardMaterial({ color: '#1f2937', roughness: 0.55, metalness: 0.45 });
+const LOOT_LID_MAT = new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.45, metalness: 0.6 });
+const LOOT_BAND_WEAPON_MAT = new THREE.MeshStandardMaterial({
+  color: '#ef4444',
+  emissive: '#ef4444',
+  emissiveIntensity: 1.5,
+});
+const LOOT_BAND_SUPPLY_MAT = new THREE.MeshStandardMaterial({
+  color: '#f59e0b',
+  emissive: '#f59e0b',
+  emissiveIntensity: 1.4,
+});
+
+const POLE_VERT_GEO = new THREE.CylinderGeometry(0.09, 0.14, 6.4, 7);
+const POLE_ARM_GEO = new THREE.CylinderGeometry(0.06, 0.07, 2.0, 6);
+const POLE_LAMP_GEO = new THREE.BoxGeometry(0.55, 0.14, 0.32);
+const POLE_METAL_MAT = new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.5, metalness: 0.75 });
+const POLE_LAMP_LIT_MAT = new THREE.MeshStandardMaterial({ color: '#1e293b', emissive: '#fef08a', emissiveIntensity: 2.2 });
+const POLE_LAMP_DIM_MAT = new THREE.MeshStandardMaterial({ color: '#1e293b', emissive: '#78350f', emissiveIntensity: 0.2 });
+const POLE_LAMP_OFF_MAT = new THREE.MeshStandardMaterial({ color: '#1e293b' });
+
+const VEHICLE_WHEEL_GEO = new THREE.CylinderGeometry(0.36, 0.36, 0.24, 9);
+const VEHICLE_WHEEL_MAT = new THREE.MeshStandardMaterial({ color: '#09090b', roughness: 0.9 });
 
 export const EnvironmentMap: React.FC = () => {
   const lootNodes = useGameStore((s) => s.lootNodes);
@@ -30,7 +68,8 @@ export const EnvironmentMap: React.FC = () => {
   const vehicleRepaired = useGameStore((s) => s.vehicleRepaired);
   const gameMode = useGameStore((s) => s.mode);
   const currentMissionIndex = useGameStore((s) => s.currentMissionIndex);
-  const timeOfDay = useGameStore((s) => s.timeOfDay);
+  // Only re-render EnvironmentMap when crossing dusk/dawn threshold, NOT 60 times/sec!
+  const isNight = useGameStore((s) => Math.sin(s.timeOfDay * Math.PI * 2) < -0.05);
 
   const groundMaps = useMemo(() => getGroundTerrainMaps(), []);
   const roadNSMaps = useMemo(() => getAsphaltMaps(2, 18), []);
@@ -39,7 +78,6 @@ export const EnvironmentMap: React.FC = () => {
   const rustedBusMaps = useMemo(() => getRustedMetalMaps('#854d16'), []);
   const bloodTex = useMemo(() => getBloodDecalTexture(), []);
 
-  const isNight = Math.sin(timeOfDay * Math.PI * 2) < -0.05;
   const isWet = weather === 'light_rain' || weather === 'heavy_rain' || weather === 'thunderstorm';
   const roadRoughness = isWet ? 0.28 : 0.84;
   const roadMetalness = isWet ? 0.26 : 0.08;
@@ -231,54 +269,9 @@ export const EnvironmentMap: React.FC = () => {
         )
       )}
 
-      {/* Trapped / Following Survivors (Articulated Human Silhouette) */}
+      {/* Trapped / Following Survivors (smooth 60 FPS transforms driven via runtimeState ref) */}
       {survivors.map((sv) =>
-        sv.state === 'rescued' ? null : (
-          <group key={sv.id} position={[sv.x, 0, sv.z]}>
-            {/* Legs */}
-            <mesh position={[-0.12, 0.38, 0]} castShadow>
-              <capsuleGeometry args={[0.09, 0.52, 4, 8]} />
-              <meshStandardMaterial color="#1e293b" roughness={0.85} />
-            </mesh>
-            <mesh position={[0.12, 0.38, 0]} castShadow>
-              <capsuleGeometry args={[0.09, 0.52, 4, 8]} />
-              <meshStandardMaterial color="#1e293b" roughness={0.85} />
-            </mesh>
-            {/* Torso Jacket */}
-            <mesh position={[0, 1.04, 0]} castShadow>
-              <boxGeometry args={[0.48, 0.62, 0.28]} />
-              <meshStandardMaterial color={sv.state === 'following' ? '#059669' : '#d97706'} roughness={0.7} />
-            </mesh>
-            {/* Arms */}
-            <mesh position={[-0.32, 1.02, 0]} castShadow>
-              <capsuleGeometry args={[0.07, 0.45, 4, 8]} />
-              <meshStandardMaterial color={sv.state === 'following' ? '#047857' : '#b45309'} roughness={0.7} />
-            </mesh>
-            <mesh position={[0.32, 1.02, 0]} castShadow>
-              <capsuleGeometry args={[0.07, 0.45, 4, 8]} />
-              <meshStandardMaterial color={sv.state === 'following' ? '#047857' : '#b45309'} roughness={0.7} />
-            </mesh>
-            {/* Head */}
-            <mesh position={[0, 1.56, 0]} castShadow>
-              <sphereGeometry args={[0.2, 10, 10]} />
-              <meshStandardMaterial color="#fed7aa" roughness={0.68} />
-            </mesh>
-            <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.06, 0]}>
-              <ringGeometry args={[0.68, 0.9, 24]} />
-              <meshBasicMaterial
-                color={sv.state === 'downed' ? '#ef4444' : sv.state === 'following' ? '#34d399' : '#fbbf24'}
-                side={THREE.DoubleSide}
-              />
-            </mesh>
-            <Text position={[0, 2.2, 0]} fontSize={0.34} color={sv.state === 'downed' ? '#fca5a5' : '#fef08a'} anchorX="center" outlineWidth={0.03} outlineColor="#000000">
-              {sv.state === 'trapped'
-                ? `${sv.name} [E] Rescue`
-                : sv.state === 'downed'
-                ? `${sv.name} [E] REVIVE`
-                : `${sv.name} (${sv.command.toUpperCase()})`}
-            </Text>
-          </group>
-        )
+        sv.state === 'rescued' ? null : <SurvivorActor key={sv.id} sv={sv} />
       )}
 
       {/* Active Story Mission Waypoint Beacon */}
@@ -325,7 +318,72 @@ const ShelterCampfire: React.FC = () => {
   );
 };
 
-const StreetLightProp: React.FC<{ x: number; z: number; rotY: number; working: boolean; lit: boolean }> = ({
+const SurvivorActor: React.FC<{ sv: SurvivorNpc }> = React.memo(({ sv }) => {
+  const groupRef = useRef<THREE.Group>(null);
+  useFrame(() => {
+    if (!groupRef.current) return;
+    const live = runtimeState.survivorTransforms[sv.id];
+    if (live && sv.state === 'following') {
+      groupRef.current.position.set(live.x, 0, live.z);
+      groupRef.current.rotation.y = live.rotY;
+    } else {
+      groupRef.current.position.set(sv.x, 0, sv.z);
+      groupRef.current.rotation.y = 0;
+    }
+  });
+
+  return (
+    <group ref={groupRef} position={[sv.x, 0, sv.z]}>
+      <mesh position={[-0.12, 0.38, 0]}>
+        <capsuleGeometry args={[0.09, 0.52, 4, 8]} />
+        <meshStandardMaterial color="#1e293b" roughness={0.85} />
+      </mesh>
+      <mesh position={[0.12, 0.38, 0]}>
+        <capsuleGeometry args={[0.09, 0.52, 4, 8]} />
+        <meshStandardMaterial color="#1e293b" roughness={0.85} />
+      </mesh>
+      <mesh position={[0, 1.04, 0]} castShadow>
+        <boxGeometry args={[0.48, 0.62, 0.28]} />
+        <meshStandardMaterial color={sv.state === 'following' ? '#059669' : '#d97706'} roughness={0.7} />
+      </mesh>
+      <mesh position={[-0.32, 1.02, 0]}>
+        <capsuleGeometry args={[0.07, 0.45, 4, 8]} />
+        <meshStandardMaterial color={sv.state === 'following' ? '#047857' : '#b45309'} roughness={0.7} />
+      </mesh>
+      <mesh position={[0.32, 1.02, 0]}>
+        <capsuleGeometry args={[0.07, 0.45, 4, 8]} />
+        <meshStandardMaterial color={sv.state === 'following' ? '#047857' : '#b45309'} roughness={0.7} />
+      </mesh>
+      <mesh position={[0, 1.56, 0]}>
+        <sphereGeometry args={[0.2, 10, 10]} />
+        <meshStandardMaterial color="#fed7aa" roughness={0.68} />
+      </mesh>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.06, 0]}>
+        <ringGeometry args={[0.68, 0.9, 20]} />
+        <meshBasicMaterial
+          color={sv.state === 'downed' ? '#ef4444' : sv.state === 'following' ? '#34d399' : '#fbbf24'}
+          side={THREE.DoubleSide}
+        />
+      </mesh>
+      <Text
+        position={[0, 2.2, 0]}
+        fontSize={0.34}
+        color={sv.state === 'downed' ? '#fca5a5' : '#fef08a'}
+        anchorX="center"
+        outlineWidth={0.03}
+        outlineColor="#000000"
+      >
+        {sv.state === 'trapped'
+          ? `${sv.name} [E] Rescue`
+          : sv.state === 'downed'
+          ? `${sv.name} [E] REVIVE`
+          : `${sv.name} (${sv.command.toUpperCase()})`}
+      </Text>
+    </group>
+  );
+});
+
+const StreetLightProp: React.FC<{ x: number; z: number; rotY: number; working: boolean; lit: boolean }> = React.memo(({
   x,
   z,
   rotY,
@@ -333,32 +391,25 @@ const StreetLightProp: React.FC<{ x: number; z: number; rotY: number; working: b
   lit,
 }) => (
   <group position={[x, 0, z]} rotation={[0, rotY, 0]}>
-    <mesh position={[0, 3.2, 0]} castShadow>
-      <cylinderGeometry args={[0.09, 0.14, 6.4, 8]} />
-      <meshStandardMaterial color="#334155" roughness={0.5} metalness={0.75} />
-    </mesh>
-    <mesh position={[0.9, 6.3, 0]} rotation={[0, 0, -0.15]} castShadow>
-      <cylinderGeometry args={[0.06, 0.07, 2.0, 6]} />
-      <meshStandardMaterial color="#334155" roughness={0.5} metalness={0.75} />
-    </mesh>
-    <mesh position={[1.75, 6.42, 0]}>
-      <boxGeometry args={[0.55, 0.14, 0.32]} />
-      <meshStandardMaterial
-        color="#1e293b"
-        emissive={lit ? '#fef08a' : working ? '#78350f' : '#000000'}
-        emissiveIntensity={lit ? 2.4 : 0.2}
-      />
-    </mesh>
-    {lit && <pointLight position={[1.75, 5.9, 0]} color="#fde68a" intensity={10} distance={20} decay={1.7} />}
+    <mesh position={[0, 3.2, 0]} geometry={POLE_VERT_GEO} material={POLE_METAL_MAT} />
+    <mesh position={[0.9, 6.3, 0]} rotation={[0, 0, -0.15]} geometry={POLE_ARM_GEO} material={POLE_METAL_MAT} />
+    <mesh
+      position={[1.75, 6.42, 0]}
+      geometry={POLE_LAMP_GEO}
+      material={lit ? POLE_LAMP_LIT_MAT : working ? POLE_LAMP_DIM_MAT : POLE_LAMP_OFF_MAT}
+    />
+    {lit && Math.hypot(x, z) < 42 && (
+      <pointLight position={[1.75, 5.9, 0]} color="#fde68a" intensity={10} distance={20} decay={1.7} />
+    )}
   </group>
-);
+));
 
 const BarricadeProp: React.FC<{
   position: [number, number, number];
   rotY: number;
   rustedMaps: ReturnType<typeof getRustedMetalMaps>;
   burning?: boolean;
-}> = ({ position, rotY, rustedMaps, burning }) => (
+}> = React.memo(({ position, rotY, rustedMaps, burning }) => (
   <group position={position} rotation={[0, rotY, 0]}>
     <mesh position={[0, 0.42, 0]} castShadow receiveShadow>
       <boxGeometry args={[2.8, 0.84, 0.55]} />
@@ -381,13 +432,12 @@ const BarricadeProp: React.FC<{
           <coneGeometry args={[0.3, 0.6, 6]} />
           <meshStandardMaterial color="#f97316" emissive="#ea580c" emissiveIntensity={2.3} />
         </mesh>
-        <pointLight color="#fb923c" intensity={8} distance={14} decay={1.8} />
       </group>
     )}
   </group>
-);
+));
 
-const BuildingBlock: React.FC<{ building: MapBuilding }> = ({ building: b }) => {
+const BuildingBlock: React.FC<{ building: MapBuilding }> = React.memo(({ building: b }) => {
   const concreteMaps = useMemo(
     () => getConcreteMaps(b.color, Math.max(1, Math.round(b.width / 6)), Math.max(1, Math.round(b.height / 4))),
     [b.color, b.width, b.height]
@@ -447,22 +497,16 @@ const BuildingBlock: React.FC<{ building: MapBuilding }> = ({ building: b }) => 
         </group>
       )}
       {b.kind === 'lab' && (
-        <>
-          <mesh position={[0, 0.2, b.depth / 2 + 0.06]}>
-            <planeGeometry args={[b.width * 0.68, 1.4]} />
-            <meshStandardMaterial color="#083344" emissive="#06b6d4" emissiveIntensity={1.1} roughness={0.2} />
-          </mesh>
-          <pointLight position={[0, 1.8, b.depth / 2 + 2.4]} color="#22d3ee" intensity={3.2} distance={16} />
-        </>
+        <mesh position={[0, 0.2, b.depth / 2 + 0.06]}>
+          <planeGeometry args={[b.width * 0.68, 1.4]} />
+          <meshStandardMaterial color="#083344" emissive="#06b6d4" emissiveIntensity={1.25} roughness={0.2} />
+        </mesh>
       )}
       {b.kind === 'village' && (
-        <mesh position={[0, b.height / 2 + 1.1, 0]} rotation={[0, Math.PI / 4, 0]} castShadow>
+        <mesh position={[0, b.height / 2 + 1.1, 0]} rotation={[0, Math.PI / 4, 0]}>
           <coneGeometry args={[Math.max(b.width, b.depth) * 0.72, 2.4, 4]} />
           <meshStandardMaterial color="#451a03" roughness={0.9} />
         </mesh>
-      )}
-      {b.interiorLightColor && b.kind !== 'lab' && (
-        <pointLight position={[0, 1.4, b.depth / 2 + 1.8]} color={b.interiorLightColor} intensity={1.8} distance={12} />
       )}
       {b.signText && (
         <group position={[0, b.height * 0.28, b.depth / 2 + 0.16]}>
@@ -476,14 +520,13 @@ const BuildingBlock: React.FC<{ building: MapBuilding }> = ({ building: b }) => 
           >
             {b.signText}
           </Text>
-          <pointLight position={[0, 0, 1.6]} color={b.signColor || '#ef4444'} intensity={2.4} distance={14} decay={1.8} />
         </group>
       )}
     </RigidBody>
   );
-};
+});
 
-const VehicleBlock: React.FC<{ vehicle: MapVehicle; vehicleRepaired: boolean }> = ({
+const VehicleBlock: React.FC<{ vehicle: MapVehicle; vehicleRepaired: boolean }> = React.memo(({
   vehicle: v,
   vehicleRepaired,
 }) => {
@@ -582,16 +625,19 @@ const VehicleBlock: React.FC<{ vehicle: MapVehicle; vehicleRepaired: boolean }> 
         [-v.width * 0.48, -v.height * 0.32, -v.depth * 0.3],
         [v.width * 0.48, -v.height * 0.32, -v.depth * 0.3],
       ].map((pos, idx) => (
-        <mesh key={idx} position={pos as [number, number, number]} rotation={[0, 0, Math.PI / 2]}>
-          <cylinderGeometry args={[0.36, 0.36, 0.24, 10]} />
-          <meshStandardMaterial color="#09090b" roughness={0.9} />
-        </mesh>
+        <mesh
+          key={idx}
+          position={pos as [number, number, number]}
+          rotation={[0, 0, Math.PI / 2]}
+          geometry={VEHICLE_WHEEL_GEO}
+          material={VEHICLE_WHEEL_MAT}
+        />
       ))}
     </RigidBody>
   );
-};
+});
 
-const LootCrateMesh: React.FC<{ x: number; y: number; z: number; hasWeapon: boolean }> = ({
+const LootCrateMesh: React.FC<{ x: number; y: number; z: number; hasWeapon: boolean }> = React.memo(({
   x,
   y,
   z,
@@ -599,31 +645,27 @@ const LootCrateMesh: React.FC<{ x: number; y: number; z: number; hasWeapon: bool
 }) => {
   const ref = useRef<THREE.Group>(null);
   useFrame(({ clock }) => {
-    if (ref.current) {
+    if (!ref.current) return;
+    const dx = x - runtimeState.playerX;
+    const dz = z - runtimeState.playerZ;
+    if (dx * dx + dz * dz < 1600) {
       ref.current.position.y = y + Math.sin(clock.elapsedTime * 2.5 + x) * 0.09;
       ref.current.rotation.y += 0.012;
     }
   });
 
-  const color = hasWeapon ? '#ef4444' : '#f59e0b';
   return (
     <group ref={ref} position={[x, y, z]}>
-      <mesh castShadow>
-        <boxGeometry args={[0.92, 0.68, 0.92]} />
-        <meshStandardMaterial color="#1f2937" roughness={0.55} metalness={0.45} />
-      </mesh>
-      <mesh position={[0, 0.36, 0]}>
-        <boxGeometry args={[0.96, 0.1, 0.96]} />
-        <meshStandardMaterial color="#334155" roughness={0.45} metalness={0.6} />
-      </mesh>
-      <mesh position={[0, 0.05, 0]}>
-        <boxGeometry args={[0.96, 0.15, 0.96]} />
-        <meshStandardMaterial color={color} emissive={color} emissiveIntensity={1.5} />
-      </mesh>
-      <pointLight color={color} intensity={4} distance={7.5} />
+      <mesh geometry={LOOT_BODY_GEO} material={LOOT_BODY_MAT} />
+      <mesh position={[0, 0.36, 0]} geometry={LOOT_LID_GEO} material={LOOT_LID_MAT} />
+      <mesh
+        position={[0, 0.05, 0]}
+        geometry={LOOT_BAND_GEO}
+        material={hasWeapon ? LOOT_BAND_WEAPON_MAT : LOOT_BAND_SUPPLY_MAT}
+      />
     </group>
   );
-};
+});
 
 const MissionBeacon: React.FC<{ pos: [number, number, number] }> = ({ pos }) => {
   const ringRef = useRef<THREE.Mesh>(null);
@@ -648,12 +690,14 @@ const MissionBeacon: React.FC<{ pos: [number, number, number] }> = ({ pos }) => 
   );
 };
 
-const WorldDoorProp: React.FC<{ door: WorldDoor }> = ({ door }) => {
+const WorldDoorProp: React.FC<{ door: WorldDoor }> = React.memo(({ door }) => {
   const leafRef = useRef<THREE.Group>(null);
   useFrame((_, delta) => {
     if (leafRef.current && !door.broken) {
       const targetRot = door.isOpen ? 1.48 : 0;
-      leafRef.current.rotation.y = THREE.MathUtils.damp(leafRef.current.rotation.y, targetRot, 10, delta);
+      if (Math.abs(leafRef.current.rotation.y - targetRot) > 0.004) {
+        leafRef.current.rotation.y = THREE.MathUtils.damp(leafRef.current.rotation.y, targetRot, 10, delta);
+      }
     }
   });
 
@@ -671,8 +715,13 @@ const WorldDoorProp: React.FC<{ door: WorldDoor }> = ({ door }) => {
   return (
     <group position={[door.x, 0, door.z]} rotation={[0, door.rotY, 0]}>
       <group ref={leafRef} position={[-door.width / 2, 0, 0]}>
-        <RigidBody type="fixed" colliders={door.isOpen ? false : 'cuboid'}>
-          <mesh position={[door.width / 2, door.height / 2, 0]} castShadow receiveShadow>
+        <RigidBody type="fixed" colliders={false}>
+          <CuboidCollider
+            args={[door.width / 2, door.height / 2, 0.09]}
+            position={[door.width / 2, door.height / 2, 0]}
+            sensor={door.isOpen}
+          />
+          <mesh position={[door.width / 2, door.height / 2, 0]}>
             <boxGeometry args={[door.width, door.height, 0.18]} />
             <meshStandardMaterial
               color={door.hp < door.maxHp * 0.5 ? '#7c2d12' : '#334155'}
@@ -684,9 +733,9 @@ const WorldDoorProp: React.FC<{ door: WorldDoor }> = ({ door }) => {
       </group>
     </group>
   );
-};
+});
 
-const WindTreeProp: React.FC<{ x: number; z: number; scale: number; windForce: number }> = ({
+const WindTreeProp: React.FC<{ x: number; z: number; scale: number; windForce: number }> = React.memo(({
   x,
   z,
   scale,
@@ -694,32 +743,25 @@ const WindTreeProp: React.FC<{ x: number; z: number; scale: number; windForce: n
 }) => {
   const crownRef = useRef<THREE.Group>(null);
   useFrame(({ clock }) => {
-    if (crownRef.current) {
+    if (!crownRef.current) return;
+    const dx = x - runtimeState.playerX;
+    const dz = z - runtimeState.playerZ;
+    if (dx * dx + dz * dz < 2500) {
       crownRef.current.rotation.z = Math.sin(clock.elapsedTime * 1.4 + x * 0.3) * windForce;
     }
   });
 
   return (
-    <RigidBody type="fixed" position={[x, 0, z]}>
+    <RigidBody type="fixed" colliders={false} position={[x, 0, z]}>
       <CuboidCollider args={[0.45 * scale, 2.5 * scale, 0.45 * scale]} position={[0, 2.5 * scale, 0]} />
-      <mesh position={[0, 1.65 * scale, 0]} castShadow receiveShadow>
-        <cylinderGeometry args={[0.26 * scale, 0.48 * scale, 3.3 * scale, 8]} />
-        <meshStandardMaterial color="#3b2618" roughness={0.96} />
-      </mesh>
-      <group ref={crownRef}>
-        <mesh position={[0, 3.5 * scale, 0]} castShadow receiveShadow>
-          <coneGeometry args={[2.3 * scale, 3.1 * scale, 8]} />
-          <meshStandardMaterial color="#112a18" roughness={0.92} />
-        </mesh>
-        <mesh position={[0, 5.1 * scale, 0]} castShadow receiveShadow>
-          <coneGeometry args={[1.8 * scale, 2.8 * scale, 8]} />
-          <meshStandardMaterial color="#153820" roughness={0.9} />
-        </mesh>
-        <mesh position={[0, 6.5 * scale, 0]} castShadow>
-          <coneGeometry args={[1.15 * scale, 2.2 * scale, 8]} />
-          <meshStandardMaterial color="#1a4728" roughness={0.88} />
-        </mesh>
+      <group scale={[scale, scale, scale]}>
+        <mesh position={[0, 1.65, 0]} geometry={TREE_TRUNK_GEO} material={TREE_TRUNK_MAT} castShadow />
+        <group ref={crownRef}>
+          <mesh position={[0, 3.5, 0]} geometry={TREE_CONE_1_GEO} material={TREE_LEAF_1_MAT} />
+          <mesh position={[0, 5.1, 0]} geometry={TREE_CONE_2_GEO} material={TREE_LEAF_2_MAT} />
+          <mesh position={[0, 6.5, 0]} geometry={TREE_CONE_3_GEO} material={TREE_LEAF_3_MAT} />
+        </group>
       </group>
     </RigidBody>
   );
-};
+});

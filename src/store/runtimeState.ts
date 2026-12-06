@@ -1,5 +1,26 @@
 import { WorldDoor, ZombieEntity } from '../types/game';
 
+export interface LivePerfStats {
+  fps: number;
+  avgFps: number;
+  frameMs: number;
+  drawCalls: number;
+  triangles: number;
+  geometries: number;
+  textures: number;
+  physicsBodies: number;
+  activeZombies: number;
+  activeObjects: number;
+  heapMb: number | null;
+}
+
+export interface LiveSurvivorTransform {
+  x: number;
+  z: number;
+  rotY: number;
+  moving: boolean;
+}
+
 export interface LiveRuntimeState {
   playerX: number;
   playerY: number;
@@ -30,6 +51,12 @@ export interface LiveRuntimeState {
   noiseEventX: number;
   noiseEventZ: number;
   noiseEventRadius: number;
+  timeOfDay: number;
+  stamina: number;
+  maxStamina: number;
+  lastInteractAt: number;
+  activeInteractId: string | null;
+  activeInteractPrompt: string | null;
   touchMoveX: number;
   touchMoveY: number;
   touchSprint: boolean;
@@ -37,6 +64,8 @@ export interface LiveRuntimeState {
   touchJump: boolean;
   zombies: ZombieEntity[];
   doors: WorldDoor[];
+  survivorTransforms: Record<string, LiveSurvivorTransform>;
+  perf: LivePerfStats;
 }
 
 export const runtimeState: LiveRuntimeState = {
@@ -69,6 +98,12 @@ export const runtimeState: LiveRuntimeState = {
   noiseEventX: 0,
   noiseEventZ: 0,
   noiseEventRadius: 0,
+  timeOfDay: 0.35,
+  stamina: 100,
+  maxStamina: 100,
+  lastInteractAt: 0,
+  activeInteractId: null,
+  activeInteractPrompt: null,
   touchMoveX: 0,
   touchMoveY: 0,
   touchSprint: false,
@@ -76,4 +111,18 @@ export const runtimeState: LiveRuntimeState = {
   touchJump: false,
   zombies: [],
   doors: [],
+  survivorTransforms: {},
+  perf: {
+    fps: 60,
+    avgFps: 60,
+    frameMs: 16.7,
+    drawCalls: 0,
+    triangles: 0,
+    geometries: 0,
+    textures: 0,
+    physicsBodies: 0,
+    activeZombies: 0,
+    activeObjects: 0,
+    heapMb: null,
+  },
 };

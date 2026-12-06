@@ -1,9 +1,10 @@
-import React, { Component, ErrorInfo, ReactNode, Suspense, lazy, useEffect, useState } from 'react';
+import React, { Component, ErrorInfo, ReactNode, Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { soundEngine } from './audio/soundEngine';
 import { GameWorld } from './components/game/GameWorld';
 import { GameHUD } from './components/ui/GameHUD';
 import { LoadingScreen } from './components/ui/LoadingScreen';
 import { MainMenu } from './components/ui/MainMenu';
+import { PerfDebugOverlay } from './components/ui/PerfDebugOverlay';
 import { useGameStore } from './store/useGameStore';
 
 // Lazy-load secondary modal routes cleanly to minimize initial boot JS bundle
@@ -74,6 +75,7 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { hasError: boole
 export function App() {
   const screen = useGameStore((s) => s.screen);
   const [engineReady, setEngineReady] = useState(false);
+  const pushedHistoryRef = useRef(false);
 
   useEffect(() => {
     const syncViewportAnchor = () => {
@@ -103,6 +105,77 @@ export function App() {
     };
   }, []);
 
+  // Global Escape key navigation across menus, modals, and active gameplay
+  useEffect(() => {
+    const onEscapeKey = (e: KeyboardEvent) => {
+      if (e.code !== 'Escape') return;
+      const store = useGameStore.getState();
+      if (store.screen === 'playing') {
+        if (store.cutscene?.active) {
+          store.skipCutscene();
+          return;
+        }
+        if (document.pointerLockElement) {
+          document.exitPointerLock?.();
+        }
+        store.setScreen('paused');
+      } else if (
+        store.screen === 'paused' ||
+        store.screen === 'inventory' ||
+        store.screen === 'missions' ||
+        store.screen === 'settings' ||
+        store.screen === 'howto' ||
+        store.screen === 'credits' ||
+        store.screen === 'character'
+      ) {
+        e.preventDefault();
+        soundEngine.play('uiClick');
+        store.navigateBack();
+      }
+    };
+
+    window.addEventListener('keydown', onEscapeKey);
+    return () => window.removeEventListener('keydown', onEscapeKey);
+  }, []);
+
+  // Browser / Android hardware Back integration when inside secondary menus
+  useEffect(() => {
+    if (screen !== 'menu' && screen !== 'playing' && !pushedHistoryRef.current) {
+      try {
+        window.history.pushState({ zscModal: true }, '');
+        pushedHistoryRef.current = true;
+      } catch {
+        // Ignore restricted history APIs
+      }
+    } else if (screen === 'menu' || screen === 'playing') {
+      pushedHistoryRef.current = false;
+    }
+  }, [screen]);
+
+  useEffect(() => {
+    const onPopState = () => {
+      const store = useGameStore.getState();
+      if (
+        store.screen === 'paused' ||
+        store.screen === 'inventory' ||
+        store.screen === 'missions' ||
+        store.screen === 'settings' ||
+        store.screen === 'howto' ||
+        store.screen === 'credits' ||
+        store.screen === 'character'
+      ) {
+        soundEngine.play('uiClick');
+        pushedHistoryRef.current = false;
+        store.navigateBack();
+      } else if (store.screen === 'playing') {
+        pushedHistoryRef.current = false;
+        store.setScreen('paused');
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
   if (!engineReady) {
     return (
       <ErrorBoundary>
@@ -118,6 +191,7 @@ export function App() {
 
         {screen === 'menu' && <MainMenu />}
         {screen === 'playing' && <GameHUD />}
+        {import.meta.env.DEV && <PerfDebugOverlay />}
 
         <Suspense fallback={null}>
           {screen === 'character' && <CharacterSelect />}

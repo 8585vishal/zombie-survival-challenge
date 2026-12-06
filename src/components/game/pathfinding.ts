@@ -131,8 +131,55 @@ const NEIGHBORS: [number, number, number][] = [
   [-1, -1, 1.414],
 ];
 
+// Pre-allocated zero-GC scratch buffers for bounded A* pathfinding
+const TOTAL_CELLS = GRID_DIM * GRID_DIM;
+const scratchGScore = new Float32Array(TOTAL_CELLS);
+const scratchCameFrom = new Int32Array(TOTAL_CELLS);
+const scratchClosed = new Uint8Array(TOTAL_CELLS);
+const heapNodeIdx = new Int32Array(TOTAL_CELLS);
+const heapNodeF = new Float32Array(TOTAL_CELLS);
+let heapLen = 0;
+
+function heapPush(idx: number, f: number) {
+  let pos = heapLen++;
+  while (pos > 0) {
+    const parent = (pos - 1) >> 1;
+    if (heapNodeF[parent] <= f) break;
+    heapNodeIdx[pos] = heapNodeIdx[parent];
+    heapNodeF[pos] = heapNodeF[parent];
+    pos = parent;
+  }
+  heapNodeIdx[pos] = idx;
+  heapNodeF[pos] = f;
+}
+
+function heapPopIdx(): number {
+  const top = heapNodeIdx[0];
+  heapLen--;
+  if (heapLen > 0) {
+    const lastIdx = heapNodeIdx[heapLen];
+    const lastF = heapNodeF[heapLen];
+    let pos = 0;
+    const half = heapLen >> 1;
+    while (pos < half) {
+      let child = (pos << 1) + 1;
+      const right = child + 1;
+      if (right < heapLen && heapNodeF[right] < heapNodeF[child]) {
+        child = right;
+      }
+      if (lastF <= heapNodeF[child]) break;
+      heapNodeIdx[pos] = heapNodeIdx[child];
+      heapNodeF[pos] = heapNodeF[child];
+      pos = child;
+    }
+    heapNodeIdx[pos] = lastIdx;
+    heapNodeF[pos] = lastF;
+  }
+  return top;
+}
+
 /**
- * Bounded A* pathfinder on the static 2m navigation grid.
+ * Bounded A* pathfinder on the static 2m navigation grid using reusable buffers.
  * Returns world-space waypoints [[x, z], ...] excluding start.
  */
 export function findPath(
@@ -155,36 +202,24 @@ export function findPath(
     return [[goalX, goalZ]];
   }
 
-  const totalCells = GRID_DIM * GRID_DIM;
-  const gScore = new Float32Array(totalCells).fill(Infinity);
-  const cameFrom = new Int32Array(totalCells).fill(-1);
-  const closed = new Uint8Array(totalCells);
+  scratchGScore.fill(Infinity);
+  scratchCameFrom.fill(-1);
+  scratchClosed.fill(0);
+  heapLen = 0;
 
   const startIdx = sgz * GRID_DIM + sgx;
   const goalIdx = ggz * GRID_DIM + ggx;
-  gScore[startIdx] = 0;
-
-  // Lightweight binary-free open list sorted on extract-min (small maxExpansions makes this fast)
-  const open: { idx: number; f: number }[] = [
-    { idx: startIdx, f: Math.hypot(ggx - sgx, ggz - sgz) },
-  ];
+  scratchGScore[startIdx] = 0;
+  heapPush(startIdx, Math.hypot(ggx - sgx, ggz - sgz));
 
   let bestIdx = startIdx;
   let bestDist = Math.hypot(ggx - sgx, ggz - sgz);
   let expansions = 0;
 
-  while (open.length > 0 && expansions < maxExpansions) {
-    let minPos = 0;
-    for (let i = 1; i < open.length; i++) {
-      if (open[i].f < open[minPos].f) minPos = i;
-    }
-    const current = open[minPos];
-    open[minPos] = open[open.length - 1];
-    open.pop();
-
-    const cIdx = current.idx;
-    if (closed[cIdx]) continue;
-    closed[cIdx] = 1;
+  while (heapLen > 0 && expansions < maxExpansions) {
+    const cIdx = heapPopIdx();
+    if (scratchClosed[cIdx]) continue;
+    scratchClosed[cIdx] = 1;
     expansions++;
 
     if (cIdx === goalIdx) {
@@ -200,26 +235,25 @@ export function findPath(
       bestIdx = cIdx;
     }
 
-    const currentG = gScore[cIdx];
+    const currentG = scratchGScore[cIdx];
 
     for (let k = 0; k < NEIGHBORS.length; k++) {
       const [dx, dz, cost] = NEIGHBORS[k];
       const nx = cx + dx;
       const nz = cz + dz;
       if (!isCellWalkable(nx, nz)) continue;
-      // Prevent corner cutting across diagonal blocked cells
       if (dx !== 0 && dz !== 0) {
         if (!isCellWalkable(cx + dx, cz) || !isCellWalkable(cx, cz + dz)) continue;
       }
       const nIdx = nz * GRID_DIM + nx;
-      if (closed[nIdx]) continue;
+      if (scratchClosed[nIdx]) continue;
 
       const tentativeG = currentG + cost;
-      if (tentativeG < gScore[nIdx]) {
-        cameFrom[nIdx] = cIdx;
-        gScore[nIdx] = tentativeG;
+      if (tentativeG < scratchGScore[nIdx]) {
+        scratchCameFrom[nIdx] = cIdx;
+        scratchGScore[nIdx] = tentativeG;
         const h = Math.hypot(ggx - nx, ggz - nz) * 1.15;
-        open.push({ idx: nIdx, f: tentativeG + h });
+        heapPush(nIdx, tentativeG + h);
       }
     }
   }
@@ -231,7 +265,7 @@ export function findPath(
     const tx = trace % GRID_DIM;
     const tz = (trace - tx) / GRID_DIM;
     reversed.push(cellToWorld(tx, tz));
-    trace = cameFrom[trace];
+    trace = scratchCameFrom[trace];
   }
 
   if (reversed.length === 0) {
@@ -239,7 +273,6 @@ export function findPath(
   }
 
   reversed.reverse();
-  // Subsample waypoints cleanly
   const path: [number, number][] = [];
   for (let i = 0; i < reversed.length; i += 2) {
     path.push(reversed[i]);
