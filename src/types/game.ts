@@ -12,6 +12,7 @@ export type ScreenState =
   | 'victory';
 
 export type TouchLayout = 'standard' | 'compact';
+export type TouchHandedness = 'right' | 'left';
 
 export type GameMode = 'story' | 'endless';
 

@@ -46,7 +46,7 @@ export function getAsphaltMaps(repeatX = 4, repeatY = 24): PbrMaterialMaps {
   const [cRough, ctxRough] = makeCanvas(sz);
   const rnd = seededRand(101);
 
-  ctxCol.fillStyle = '#1b1d21';
+  ctxCol.fillStyle = '#2d3138';
   ctxCol.fillRect(0, 0, sz, sz);
   ctxBump.fillStyle = '#808080';
   ctxBump.fillRect(0, 0, sz, sz);
@@ -57,7 +57,7 @@ export function getAsphaltMaps(repeatX = 4, repeatY = 24): PbrMaterialMaps {
   for (let i = 0; i < 2400; i++) {
     const x = rnd() * sz;
     const y = rnd() * sz;
-    const v = Math.floor(20 + rnd() * 34);
+    const v = Math.floor(38 + rnd() * 40);
     ctxCol.fillStyle = `rgb(${v},${v + 2},${v + 4})`;
     ctxCol.fillRect(x, y, 2, 2);
     const bv = Math.floor(95 + rnd() * 65);

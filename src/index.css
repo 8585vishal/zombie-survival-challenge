@@ -7,7 +7,7 @@
   body,
   #root {
     width: 100%;
-    height: 100vh;
+    height: 100%;
     height: 100dvh;
     margin: 0;
     padding: 0;
@@ -34,11 +34,42 @@
   user-select: none;
 }
 
+.hud-glass {
+  background: rgba(10, 12, 18, 0.58);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+}
+
+.hud-glass-btn {
+  background: rgba(12, 15, 22, 0.56);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.36);
+}
+
 .safe-area-pad {
   padding-top: max(0.5rem, env(safe-area-inset-top));
   padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
   padding-left: max(0.5rem, env(safe-area-inset-left));
   padding-right: max(0.5rem, env(safe-area-inset-right));
+}
+
+@keyframes objectiveSlideIn {
+  0% {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-objective-in {
+  animation: objectiveSlideIn 0.28s ease-out forwards;
 }
 
 @keyframes phoneRotateHint {

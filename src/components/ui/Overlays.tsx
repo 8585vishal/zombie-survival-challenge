@@ -17,7 +17,7 @@ import { soundEngine } from '../../audio/soundEngine';
 import { DEVELOPER_CREDITS } from '../../data/developerConfig';
 import { GRAPHICS_PRESETS } from '../../data/gameData';
 import { useGameStore } from '../../store/useGameStore';
-import { GraphicsQuality, TouchLayout } from '../../types/game';
+import { GraphicsQuality, TouchHandedness, TouchLayout } from '../../types/game';
 import { requestAppFullscreen } from '../../utils/deviceDetector';
 
 export const PauseMenu: React.FC = () => {
@@ -75,6 +75,10 @@ export const SettingsModal: React.FC = () => {
   const muted = useGameStore((s) => s.muted);
   const mouseSensitivity = useGameStore((s) => s.mouseSensitivity);
   const touchSensitivity = useGameStore((s) => s.touchSensitivity);
+  const joystickSize = useGameStore((s) => s.joystickSize);
+  const buttonSize = useGameStore((s) => s.buttonSize);
+  const hudScale = useGameStore((s) => s.hudScale);
+  const touchHandedness = useGameStore((s) => s.touchHandedness);
   const touchLayout = useGameStore((s) => s.touchLayout);
   const mobileControls = useGameStore((s) => s.mobileControls);
   const graphicsQuality = useGameStore((s) => s.graphicsQuality);
@@ -85,6 +89,7 @@ export const SettingsModal: React.FC = () => {
   );
 
   const updateSettings = useGameStore((s) => s.updateSettings);
+  const resetMobileControlSettings = useGameStore((s) => s.resetMobileControlSettings);
   const setScreen = useGameStore((s) => s.setScreen);
 
   const backTarget = previousScreen === 'playing' ? 'paused' : 'menu';
@@ -203,50 +208,132 @@ export const SettingsModal: React.FC = () => {
             />
           </div>
 
-          <div className="flex items-center justify-between">
-            <span className="text-zinc-300">Mobile Touch Controls Overlay</span>
-            <input
-              type="checkbox"
-              checked={mobileControls}
-              onChange={(e) => updateSettings({ mobileControls: e.target.checked })}
-              className="w-5 h-5 accent-red-600"
-            />
-          </div>
-
-          <label className="block space-y-1">
-            <div className="flex justify-between text-zinc-300">
-              <span className="flex items-center gap-1.5">
-                <Smartphone className="w-3.5 h-3.5 text-sky-400" /> Touch Camera Sensitivity
+          <div className="space-y-3 pt-2 border-t border-zinc-800">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold uppercase tracking-wider text-sky-400 flex items-center gap-1.5">
+                <Smartphone className="w-3.5 h-3.5" /> Mobile Controls &amp; HUD
               </span>
-              <span>{touchSensitivity.toFixed(1)}x</span>
+              <button
+                type="button"
+                onClick={() => { soundEngine.play('uiClick'); resetMobileControlSettings(); }}
+                className="flex items-center gap-1 px-2.5 py-1 rounded bg-zinc-800 hover:bg-zinc-700 text-[10px] font-bold uppercase text-zinc-200"
+              >
+                <RotateCcw className="w-3 h-3" /> Reset Default
+              </button>
             </div>
-            <input
-              type="range"
-              min={0.4}
-              max={2.4}
-              step={0.1}
-              value={touchSensitivity}
-              onChange={(e) => updateSettings({ touchSensitivity: parseFloat(e.target.value) })}
-              className="w-full accent-red-600"
-            />
-          </label>
 
-          <div className="flex items-center justify-between">
-            <span className="text-zinc-300">Touch Button Layout</span>
-            <div className="flex gap-1.5">
-              {(['standard', 'compact'] as TouchLayout[]).map((layout) => (
-                <button
-                  key={layout}
-                  onClick={() => updateSettings({ touchLayout: layout })}
-                  className={`px-3 py-1.5 rounded text-xs font-bold uppercase border ${
-                    touchLayout === layout
-                      ? 'bg-red-600 border-red-400 text-white'
-                      : 'bg-zinc-950 border-zinc-800 text-zinc-400'
-                  }`}
-                >
-                  {layout}
-                </button>
-              ))}
+            <div className="flex items-center justify-between">
+              <span className="text-zinc-300">Mobile Touch Controls Overlay</span>
+              <input
+                type="checkbox"
+                checked={mobileControls}
+                onChange={(e) => updateSettings({ mobileControls: e.target.checked })}
+                className="w-5 h-5 accent-red-600"
+              />
+            </div>
+
+            <label className="block space-y-1">
+              <div className="flex justify-between text-zinc-300">
+                <span>Touch &amp; Camera Sensitivity</span>
+                <span>{touchSensitivity.toFixed(1)}x</span>
+              </div>
+              <input
+                type="range"
+                min={0.4}
+                max={2.4}
+                step={0.1}
+                value={touchSensitivity}
+                onChange={(e) => updateSettings({ touchSensitivity: parseFloat(e.target.value) })}
+                className="w-full accent-red-600"
+              />
+            </label>
+
+            <label className="block space-y-1">
+              <div className="flex justify-between text-zinc-300">
+                <span>Joystick Size</span>
+                <span>{Math.round(joystickSize * 100)}%</span>
+              </div>
+              <input
+                type="range"
+                min={0.8}
+                max={1.3}
+                step={0.05}
+                value={joystickSize}
+                onChange={(e) => updateSettings({ joystickSize: parseFloat(e.target.value) })}
+                className="w-full accent-red-600"
+              />
+            </label>
+
+            <label className="block space-y-1">
+              <div className="flex justify-between text-zinc-300">
+                <span>Combat Button Size</span>
+                <span>{Math.round(buttonSize * 100)}%</span>
+              </div>
+              <input
+                type="range"
+                min={0.8}
+                max={1.3}
+                step={0.05}
+                value={buttonSize}
+                onChange={(e) => updateSettings({ buttonSize: parseFloat(e.target.value) })}
+                className="w-full accent-red-600"
+              />
+            </label>
+
+            <label className="block space-y-1">
+              <div className="flex justify-between text-zinc-300">
+                <span>Top HUD Scale</span>
+                <span>{Math.round(hudScale * 100)}%</span>
+              </div>
+              <input
+                type="range"
+                min={0.8}
+                max={1.2}
+                step={0.05}
+                value={hudScale}
+                onChange={(e) => updateSettings({ hudScale: parseFloat(e.target.value) })}
+                className="w-full accent-red-600"
+              />
+            </label>
+
+            <div className="flex items-center justify-between">
+              <span className="text-zinc-300">Control Handedness</span>
+              <div className="flex gap-1.5">
+                {(['right', 'left'] as TouchHandedness[]).map((hand) => (
+                  <button
+                    key={hand}
+                    type="button"
+                    onClick={() => updateSettings({ touchHandedness: hand })}
+                    className={`px-3 py-1.5 rounded text-xs font-bold uppercase border ${
+                      touchHandedness === hand
+                        ? 'bg-red-600 border-red-400 text-white'
+                        : 'bg-zinc-950 border-zinc-800 text-zinc-400'
+                    }`}
+                  >
+                    {hand}-Handed
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between">
+              <span className="text-zinc-300">Touch Density</span>
+              <div className="flex gap-1.5">
+                {(['standard', 'compact'] as TouchLayout[]).map((layout) => (
+                  <button
+                    key={layout}
+                    type="button"
+                    onClick={() => updateSettings({ touchLayout: layout })}
+                    className={`px-3 py-1.5 rounded text-xs font-bold uppercase border ${
+                      touchLayout === layout
+                        ? 'bg-red-600 border-red-400 text-white'
+                        : 'bg-zinc-950 border-zinc-800 text-zinc-400'
+                    }`}
+                  >
+                    {layout}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
 

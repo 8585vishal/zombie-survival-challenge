@@ -35,11 +35,11 @@ export const EnvironmentMap: React.FC = () => {
   const groundMaps = useMemo(() => getGroundTerrainMaps(), []);
   const roadNSMaps = useMemo(() => getAsphaltMaps(2, 18), []);
   const roadEWMaps = useMemo(() => getAsphaltMaps(14, 2), []);
-  const concreteShelterMaps = useMemo(() => getConcreteMaps('#3f3f46', 3, 3), []);
-  const rustedBusMaps = useMemo(() => getRustedMetalMaps('#713f12'), []);
+  const concreteShelterMaps = useMemo(() => getConcreteMaps('#545a63', 3, 3), []);
+  const rustedBusMaps = useMemo(() => getRustedMetalMaps('#854d16'), []);
   const bloodTex = useMemo(() => getBloodDecalTexture(), []);
 
-  const isNight = timeOfDay < 0.27 || timeOfDay > 0.72;
+  const isNight = Math.sin(timeOfDay * Math.PI * 2) < -0.05;
   const isWet = weather === 'light_rain' || weather === 'heavy_rain' || weather === 'thunderstorm';
   const roadRoughness = isWet ? 0.28 : 0.84;
   const roadMetalness = isWet ? 0.26 : 0.08;

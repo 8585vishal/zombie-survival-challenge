@@ -4,6 +4,7 @@ import { CHARACTERS } from '../../data/gameData';
 import { soundEngine } from '../../audio/soundEngine';
 import { useGameStore } from '../../store/useGameStore';
 import { CharacterId } from '../../types/game';
+import { requestEnterLandscapeFullscreen } from '../../utils/deviceDetector';
 
 export const CharacterSelect: React.FC = () => {
   const mode = useGameStore((s) => s.mode);
@@ -12,6 +13,7 @@ export const CharacterSelect: React.FC = () => {
   const setCharacter = useGameStore((s) => s.setCharacter);
   const setScreen = useGameStore((s) => s.setScreen);
   const startNewGame = useGameStore((s) => s.startNewGame);
+  const mobileControls = useGameStore((s) => s.mobileControls);
 
   const chars = Object.values(CHARACTERS);
 
@@ -106,6 +108,9 @@ export const CharacterSelect: React.FC = () => {
           <button
             onClick={() => {
               soundEngine.play('uiClick');
+              if (mobileControls) {
+                void requestEnterLandscapeFullscreen();
+              }
               startNewGame(mode, characterId);
             }}
             className="flex items-center gap-3 px-7 py-3.5 rounded-lg bg-red-600 hover:bg-red-500 text-white font-display text-xl font-bold uppercase tracking-wider shadow-lg shadow-red-900/40 transition"

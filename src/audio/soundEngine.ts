@@ -257,6 +257,16 @@ class SoundEngine {
     }
   }
 
+  resumeAudio() {
+    try {
+      if (Howler.ctx && Howler.ctx.state === 'suspended') {
+        void Howler.ctx.resume();
+      }
+    } catch {
+      // Ignore audio resume restrictions
+    }
+  }
+
   stopAmbience() {
     try {
       this.musicHowl?.stop();

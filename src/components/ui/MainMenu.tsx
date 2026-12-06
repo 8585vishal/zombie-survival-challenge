@@ -14,7 +14,7 @@ import {
 import { soundEngine } from '../../audio/soundEngine';
 import { DEVELOPER_CREDITS } from '../../data/developerConfig';
 import { useGameStore } from '../../store/useGameStore';
-import { requestAppFullscreen } from '../../utils/deviceDetector';
+import { requestAppFullscreen, requestEnterLandscapeFullscreen } from '../../utils/deviceDetector';
 
 export const MainMenu: React.FC = () => {
   const hasSave = useGameStore((s) => s.hasSave);
@@ -93,7 +93,14 @@ export const MainMenu: React.FC = () => {
 
             <button
               disabled={!hasSave}
-              onClick={() => click(continueSavedGame)}
+              onClick={() =>
+                click(() => {
+                  if (mobileControls) {
+                    void requestEnterLandscapeFullscreen();
+                  }
+                  continueSavedGame();
+                })
+              }
               className={`flex items-center justify-between px-5 min-h-[46px] py-2.5 rounded-lg border font-display text-base sm:text-lg font-bold tracking-wider uppercase transition-all ${
                 hasSave
                   ? 'bg-zinc-900/90 hover:bg-zinc-800 border-zinc-700 text-zinc-100 md:hover:translate-x-1'

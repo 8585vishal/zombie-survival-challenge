@@ -41,6 +41,7 @@ import {
   ScreenState,
   ShellCasing,
   SurvivorNpc,
+  TouchHandedness,
   TouchLayout,
   TracerEffect,
   WeaponId,
@@ -249,14 +250,21 @@ export interface GameStore {
   muted: boolean;
   mouseSensitivity: number;
   touchSensitivity: number;
+  joystickSize: number;
+  buttonSize: number;
+  hudScale: number;
+  touchHandedness: TouchHandedness;
   touchLayout: TouchLayout;
   mobileControls: boolean;
   hasEnteredLandscape: boolean;
   portraitPromptDismissed: boolean;
+  portraitGateActive: boolean;
 
   // Actions
   markEnteredLandscape: () => void;
   dismissPortraitPrompt: () => void;
+  setPortraitGateActive: (active: boolean) => void;
+  resetMobileControlSettings: () => void;
   toggleFlashlight: () => void;
   rechargeFlashlightWithBattery: () => boolean;
   cycleWeather: () => void;
@@ -319,6 +327,10 @@ export interface GameStore {
         | 'muted'
         | 'mouseSensitivity'
         | 'touchSensitivity'
+        | 'joystickSize'
+        | 'buttonSize'
+        | 'hudScale'
+        | 'touchHandedness'
         | 'touchLayout'
         | 'mobileControls'
         | 'dayDurationSeconds'
@@ -329,6 +341,44 @@ export interface GameStore {
 }
 
 const initialDevice = detectDeviceProfile();
+const SETTINGS_STORAGE_KEY = 'zsc_player_settings_v1';
+
+interface PersistedSettings {
+  graphicsQuality?: GraphicsQuality;
+  musicVolume?: number;
+  sfxVolume?: number;
+  muted?: boolean;
+  mouseSensitivity?: number;
+  touchSensitivity?: number;
+  joystickSize?: number;
+  buttonSize?: number;
+  hudScale?: number;
+  touchHandedness?: TouchHandedness;
+  touchLayout?: TouchLayout;
+  mobileControls?: boolean;
+  dayDurationSeconds?: number;
+}
+
+function readSavedSettings(): PersistedSettings {
+  try {
+    const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? (parsed as PersistedSettings) : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeSavedSettings(s: PersistedSettings): void {
+  try {
+    localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(s));
+  } catch {
+    // Ignore storage restriction
+  }
+}
+
+const savedSettings = readSavedSettings();
 
 function readSaveExists(): boolean {
   try {
@@ -357,7 +407,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
   survivalDay: 1,
   timeOfDay: 0.35,
-  dayDurationSeconds: 180,
+  dayDurationSeconds: savedSettings.dayDurationSeconds ?? 180,
   weather: 'cloudy',
   flashlightOn: false,
   flashlightBattery: 100,
@@ -405,25 +455,62 @@ export const useGameStore = create<GameStore>((set, get) => ({
   dailyChallenges: INITIAL_DAILIES.map((d) => ({ ...d })),
   bannerMessage: null,
 
-  graphicsQuality: initialDevice.recommendedQuality,
-  musicVolume: 0.45,
-  sfxVolume: 0.75,
-  muted: false,
-  mouseSensitivity: 1.0,
-  touchSensitivity: 1.0,
-  touchLayout: 'standard',
-  mobileControls: initialDevice.isTouchDevice,
+  graphicsQuality: savedSettings.graphicsQuality ?? initialDevice.recommendedQuality,
+  musicVolume: savedSettings.musicVolume ?? 0.45,
+  sfxVolume: savedSettings.sfxVolume ?? 0.75,
+  muted: savedSettings.muted ?? false,
+  mouseSensitivity: savedSettings.mouseSensitivity ?? 1.0,
+  touchSensitivity: savedSettings.touchSensitivity ?? 1.0,
+  joystickSize: savedSettings.joystickSize ?? 1.0,
+  buttonSize: savedSettings.buttonSize ?? 1.0,
+  hudScale: savedSettings.hudScale ?? 1.0,
+  touchHandedness: savedSettings.touchHandedness ?? 'right',
+  touchLayout: savedSettings.touchLayout ?? 'standard',
+  mobileControls: savedSettings.mobileControls ?? initialDevice.isTouchDevice,
   hasEnteredLandscape: false,
   portraitPromptDismissed: false,
+  portraitGateActive: false,
 
   markEnteredLandscape: () =>
     set((s) =>
-      s.hasEnteredLandscape && s.portraitPromptDismissed
+      s.hasEnteredLandscape && s.portraitPromptDismissed && !s.portraitGateActive
         ? s
-        : { hasEnteredLandscape: true, portraitPromptDismissed: true }
+        : { hasEnteredLandscape: true, portraitPromptDismissed: true, portraitGateActive: false }
     ),
 
-  dismissPortraitPrompt: () => set({ portraitPromptDismissed: true }),
+  dismissPortraitPrompt: () => set({ portraitPromptDismissed: true, portraitGateActive: false }),
+
+  setPortraitGateActive: (active) =>
+    set((s) => (s.portraitGateActive === active ? s : { portraitGateActive: active })),
+
+  resetMobileControlSettings: () =>
+    set((prev) => {
+      const next = {
+        ...prev,
+        touchSensitivity: 1.0,
+        joystickSize: 1.0,
+        buttonSize: 1.0,
+        hudScale: 1.0,
+        touchHandedness: 'right' as TouchHandedness,
+        touchLayout: 'standard' as TouchLayout,
+      };
+      writeSavedSettings({
+        graphicsQuality: next.graphicsQuality,
+        musicVolume: next.musicVolume,
+        sfxVolume: next.sfxVolume,
+        muted: next.muted,
+        mouseSensitivity: next.mouseSensitivity,
+        touchSensitivity: next.touchSensitivity,
+        joystickSize: next.joystickSize,
+        buttonSize: next.buttonSize,
+        hudScale: next.hudScale,
+        touchHandedness: next.touchHandedness,
+        touchLayout: next.touchLayout,
+        mobileControls: next.mobileControls,
+        dayDurationSeconds: next.dayDurationSeconds,
+      });
+      return next;
+    }),
 
   toggleFlashlight: () => {
     const s = get();
@@ -1821,6 +1908,21 @@ export const useGameStore = create<GameStore>((set, get) => ({
     set((prev) => {
       const next = { ...prev, ...partial };
       soundEngine.setVolumes(next.musicVolume, next.sfxVolume, next.muted);
+      writeSavedSettings({
+        graphicsQuality: next.graphicsQuality,
+        musicVolume: next.musicVolume,
+        sfxVolume: next.sfxVolume,
+        muted: next.muted,
+        mouseSensitivity: next.mouseSensitivity,
+        touchSensitivity: next.touchSensitivity,
+        joystickSize: next.joystickSize,
+        buttonSize: next.buttonSize,
+        hudScale: next.hudScale,
+        touchHandedness: next.touchHandedness,
+        touchLayout: next.touchLayout,
+        mobileControls: next.mobileControls,
+        dayDurationSeconds: next.dayDurationSeconds,
+      });
       return next;
     }),
 

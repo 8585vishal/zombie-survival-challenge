@@ -148,11 +148,15 @@ export async function tryLockLandscape(): Promise<boolean> {
 
 export async function requestAppFullscreen(): Promise<boolean> {
   try {
-    const doc = document as Document & { webkitExitFullscreen?: () => Promise<void> };
+    const doc = document as Document & {
+      webkitExitFullscreen?: () => Promise<void>;
+      webkitFullscreenElement?: Element | null;
+    };
     const el = document.documentElement as HTMLElement & {
       webkitRequestFullscreen?: () => Promise<void>;
     };
-    if (!document.fullscreenElement) {
+    const isFs = Boolean(document.fullscreenElement || doc.webkitFullscreenElement);
+    if (!isFs) {
       if (el.requestFullscreen) await el.requestFullscreen();
       else if (el.webkitRequestFullscreen) await el.webkitRequestFullscreen();
       return true;
@@ -164,4 +168,23 @@ export async function requestAppFullscreen(): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+export function isFullscreenActive(): boolean {
+  if (typeof document === 'undefined') return false;
+  const doc = document as Document & { webkitFullscreenElement?: Element | null };
+  return Boolean(document.fullscreenElement || doc.webkitFullscreenElement);
+}
+
+/**
+ * Must be called from a real user interaction (click/tap). Attempts fullscreen
+ * and landscape orientation lock cleanly while ignoring unsupported rejections.
+ */
+export async function requestEnterLandscapeFullscreen(): Promise<boolean> {
+  let enteredFs = isFullscreenActive();
+  if (!enteredFs) {
+    enteredFs = await requestAppFullscreen();
+  }
+  await tryLockLandscape();
+  return enteredFs;
 }

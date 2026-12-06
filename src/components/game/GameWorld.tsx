@@ -1,5 +1,5 @@
-import React, { useMemo, useRef, useState } from 'react';
-import { Canvas, useFrame } from '@react-three/fiber';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Sky, Stars } from '@react-three/drei';
 import { EffectComposer, Bloom, Vignette } from '@react-three/postprocessing';
 import { Physics } from '@react-three/rapier';
@@ -16,6 +16,7 @@ import { ZombieManager } from './ZombieManager';
 export const GameWorld: React.FC = () => {
   const screen = useGameStore((s) => s.screen);
   const graphicsQuality = useGameStore((s) => s.graphicsQuality);
+  const portraitGateActive = useGameStore((s) => s.portraitGateActive);
   const preset = GRAPHICS_PRESETS[graphicsQuality];
   const [contextLost, setContextLost] = useState(false);
 
@@ -52,7 +53,7 @@ export const GameWorld: React.FC = () => {
     screen === 'credits';
 
   return (
-    <div className="fixed inset-0 z-0">
+    <div className="fixed inset-0 w-full h-[100dvh] z-0">
       <Canvas
         dpr={preset.dpr}
         shadows={preset.enableShadows}
@@ -61,9 +62,11 @@ export const GameWorld: React.FC = () => {
           antialias: graphicsQuality !== 'low',
           powerPreference: 'high-performance',
           toneMapping: THREE.ACESFilmicToneMapping,
-          toneMappingExposure: 1.05,
+          toneMappingExposure: 1.24,
         }}
         onCreated={({ gl }) => {
+          gl.domElement.style.width = '100%';
+          gl.domElement.style.height = '100%';
           gl.domElement.addEventListener('webglcontextlost', (e) => {
             e.preventDefault();
             setContextLost(true);
@@ -73,9 +76,10 @@ export const GameWorld: React.FC = () => {
           });
         }}
       >
+        <ViewportResizeSync />
         <DayNightLighting shadowSize={preset.shadowSize} enableShadows={preset.enableShadows} />
         <WeatherSystem />
-        <Physics gravity={[0, -20, 0]} paused={screen !== 'playing'}>
+        <Physics gravity={[0, -20, 0]} paused={screen !== 'playing' || portraitGateActive}>
           <EnvironmentMap />
           {!showMenuBackdrop && <PlayerRig />}
           {!showMenuBackdrop && <ZombieManager />}
@@ -85,17 +89,53 @@ export const GameWorld: React.FC = () => {
         {preset.postProcessing && (
           <EffectComposer multisampling={0}>
             <Bloom
-              intensity={preset.bloom ? 0.2 : 0}
-              luminanceThreshold={1.08}
-              luminanceSmoothing={0.22}
+              intensity={preset.bloom ? 0.16 : 0}
+              luminanceThreshold={1.15}
+              luminanceSmoothing={0.25}
               mipmapBlur
             />
-            <Vignette eskil={false} offset={0.24} darkness={0.48} />
+            <Vignette eskil={false} offset={0.28} darkness={0.28} />
           </EffectComposer>
         )}
       </Canvas>
     </div>
   );
+};
+
+const ViewportResizeSync: React.FC = () => {
+  const { setSize, camera } = useThree();
+
+  useEffect(() => {
+    let rafId = 0;
+    const syncSize = () => {
+      cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => {
+        const w = Math.max(1, Math.round(window.visualViewport?.width ?? window.innerWidth));
+        const h = Math.max(1, Math.round(window.visualViewport?.height ?? window.innerHeight));
+        setSize(w, h);
+        if (camera instanceof THREE.PerspectiveCamera) {
+          camera.aspect = w / h;
+          camera.updateProjectionMatrix();
+        }
+      });
+    };
+
+    window.addEventListener('resize', syncSize);
+    window.addEventListener('orientationchange', syncSize);
+    document.addEventListener('fullscreenchange', syncSize);
+    window.visualViewport?.addEventListener('resize', syncSize);
+    syncSize();
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.removeEventListener('resize', syncSize);
+      window.removeEventListener('orientationchange', syncSize);
+      document.removeEventListener('fullscreenchange', syncSize);
+      window.visualViewport?.removeEventListener('resize', syncSize);
+    };
+  }, [setSize, camera]);
+
+  return null;
 };
 
 const DayNightLighting: React.FC<{ shadowSize: number; enableShadows: boolean }> = ({
@@ -107,43 +147,82 @@ const DayNightLighting: React.FC<{ shadowSize: number; enableShadows: boolean }>
   const screen = useGameStore((s) => s.screen);
   const sunRef = useRef<THREE.DirectionalLight>(null);
 
-  const { bgColor, fogColor, fogNear, fogFar, sunIntensity, ambientIntensity, isNight } = useMemo(() => {
+  const {
+    bgColor,
+    fogColor,
+    fogNear,
+    fogFar,
+    sunIntensity,
+    ambientIntensity,
+    hemiIntensity,
+    hemiSkyColor,
+    hemiGroundColor,
+    sunColor,
+    isNight,
+  } = useMemo(() => {
     const sunAngle = timeOfDay * Math.PI * 2;
     const sunHeight = Math.sin(sunAngle);
-    const dayFactor = THREE.MathUtils.clamp((sunHeight + 0.2) / 1.2, 0, 1);
+    // Smooth 24h lighting curve: night (< -0.15), dawn/dusk (-0.15..0.15), full day (> 0.15)
+    const dayFactor = THREE.MathUtils.clamp((sunHeight + 0.25) / 0.85, 0, 1);
 
-    const nightBg = new THREE.Color('#05070e');
-    const duskBg = new THREE.Color('#1c1317');
-    const dayBg = new THREE.Color('#1e293b');
-    const stormBg = new THREE.Color('#0b111a');
+    const nightBg = new THREE.Color('#162134');
+    const duskBg = new THREE.Color('#70514a');
+    const dayBg = new THREE.Color('#7a95b3');
+    const cloudyTint = new THREE.Color('#64748b');
+    const stormTint = new THREE.Color('#475569');
+    const fogTint = new THREE.Color('#788292');
 
     let bg =
-      dayFactor < 0.35
-        ? nightBg.clone().lerp(duskBg, dayFactor / 0.35)
-        : duskBg.clone().lerp(dayBg, (dayFactor - 0.35) / 0.65);
+      dayFactor < 0.4
+        ? nightBg.clone().lerp(duskBg, dayFactor / 0.4)
+        : duskBg.clone().lerp(dayBg, (dayFactor - 0.4) / 0.6);
 
+    const isCloudy = weather === 'cloudy';
     const stormy = weather === 'light_rain' || weather === 'heavy_rain' || weather === 'thunderstorm';
     const foggy = weather === 'fog';
-    if (stormy || foggy) {
-      bg = bg.clone().lerp(stormBg, foggy ? 0.65 : 0.52);
+    if (foggy) {
+      bg = bg.clone().lerp(fogTint, 0.58);
+    } else if (stormy) {
+      bg = bg.clone().lerp(stormTint, 0.46);
+    } else if (isCloudy) {
+      bg = bg.clone().lerp(cloudyTint, 0.32);
     }
 
     const isMenu = screen === 'menu';
-    const nightPhase = dayFactor < 0.45;
+    const nightPhase = sunHeight < -0.12;
+    const isDusk = sunHeight >= -0.12 && sunHeight < 0.18;
+
+    const weatherSunScale = stormy ? 0.62 : foggy ? 0.66 : isCloudy ? 0.78 : 1.0;
+    const weatherAmbBoost = stormy ? 0.08 : foggy ? 0.12 : isCloudy ? 0.06 : 0;
+
     return {
-      bgColor: isMenu ? '#07090f' : `#${bg.getHexString()}`,
-      fogColor: isMenu ? '#0a0c14' : `#${bg.getHexString()}`,
-      fogNear: foggy ? 6 : stormy ? 11 : 18,
-      fogFar: foggy ? 44 : weather === 'heavy_rain' || weather === 'thunderstorm' ? 56 : nightPhase ? 68 : 98,
-      sunIntensity: isMenu ? 0.5 : (0.3 + dayFactor * 1.35) * (stormy || foggy ? 0.56 : 1),
-      ambientIntensity: isMenu ? 0.35 : (0.26 + dayFactor * 0.42) * (stormy ? 0.78 : 1),
+      bgColor: isMenu ? '#0c121e' : `#${bg.getHexString()}`,
+      fogColor: isMenu ? '#111827' : `#${bg.getHexString()}`,
+      fogNear: foggy ? 12 : stormy ? 18 : 26,
+      fogFar: foggy
+        ? 64
+        : weather === 'heavy_rain' || weather === 'thunderstorm'
+        ? 78
+        : nightPhase
+        ? 94
+        : 132,
+      sunIntensity: isMenu
+        ? 0.95
+        : (0.85 + dayFactor * 1.4) * weatherSunScale,
+      ambientIntensity: isMenu
+        ? 0.58
+        : 0.46 + dayFactor * 0.42 + weatherAmbBoost,
+      hemiIntensity: isMenu ? 0.52 : 0.48 + dayFactor * 0.38,
+      hemiSkyColor: nightPhase ? '#475569' : isDusk ? '#fda4af' : '#cde6ff',
+      hemiGroundColor: nightPhase ? '#27272a' : '#57534e',
+      sunColor: nightPhase ? '#bfdbfe' : isDusk ? '#fdba74' : '#fffbeb',
       isNight: nightPhase,
     };
   }, [timeOfDay, weather, screen]);
 
   const angle = timeOfDay * Math.PI * 2;
   const sunX = Math.cos(angle) * 58;
-  const sunY = Math.max(12, Math.sin(angle) * 58);
+  const sunY = Math.max(16, Math.abs(Math.sin(angle)) * 58);
 
   return (
     <>
@@ -153,19 +232,19 @@ const DayNightLighting: React.FC<{ shadowSize: number; enableShadows: boolean }>
         <Sky
           distance={420}
           sunPosition={[sunX, sunY, 26]}
-          inclination={0.49}
+          inclination={0.48}
           azimuth={0.25}
-          turbidity={weather === 'clear' ? 6 : 12}
-          rayleigh={1.1}
+          turbidity={weather === 'clear' ? 4.5 : 9}
+          rayleigh={weather === 'clear' ? 1.4 : 0.85}
         />
       )}
-      <ambientLight intensity={ambientIntensity} color="#cbd5e1" />
-      <hemisphereLight args={[isNight ? '#334155' : '#94a3b8', '#1c1917', 0.36]} />
+      <ambientLight intensity={ambientIntensity} color="#e2e8f0" />
+      <hemisphereLight args={[hemiSkyColor, hemiGroundColor, hemiIntensity]} />
       <directionalLight
         ref={sunRef}
         position={[sunX, sunY, 26]}
         intensity={sunIntensity}
-        color={isNight ? '#93c5fd' : '#fde68a'}
+        color={sunColor}
         castShadow={enableShadows}
         shadow-mapSize-width={shadowSize}
         shadow-mapSize-height={shadowSize}

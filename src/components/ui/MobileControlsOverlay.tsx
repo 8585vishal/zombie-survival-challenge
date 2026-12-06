@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowUp,
-  Backpack,
   Crosshair,
   Flame,
   Hand,
@@ -30,13 +29,17 @@ function resetTouchActionState(): void {
 }
 
 /**
- * Landscape-optimized mobile touch control layout:
- * - Open center-right swipe surface for responsive camera rotation
- * - Bottom-left smooth 360-degree virtual joystick + Sprint & Bag triggers
- * - Bottom-right ergonomic circular Fire, Aim, Reload, Jump, Weapon & Interact buttons
+ * Free Fire / BGMI / CODM-style multitouch landscape control system:
+ * - Bottom-left (or mirrored if left-handed): fixed-anchor transparent circular analog joystick
+ * - Open center-right swipe surface: independent camera rotation tracked by pointerId
+ * - Bottom-right (or mirrored if left-handed): enlarged primary circular FIRE button surrounded by
+ *   compact circular glass secondary buttons (Aim, Jump, Reload, Sprint, Weapon Swap, Interact)
  */
 export const MobileControlsOverlay: React.FC<MobileControlsOverlayProps> = ({ interactPrompt }) => {
   const touchSensitivity = useGameStore((s) => s.touchSensitivity);
+  const joystickSize = useGameStore((s) => s.joystickSize);
+  const buttonSize = useGameStore((s) => s.buttonSize);
+  const touchHandedness = useGameStore((s) => s.touchHandedness);
   const touchLayout = useGameStore((s) => s.touchLayout);
   const equippedWeapon = useGameStore((s) => s.equippedWeapon);
   const unlockedWeapons = useGameStore((s) => s.unlockedWeapons);
@@ -50,7 +53,6 @@ export const MobileControlsOverlay: React.FC<MobileControlsOverlayProps> = ({ in
   const startReload = useGameStore((s) => s.startReload);
   const switchWeapon = useGameStore((s) => s.switchWeapon);
   const getItemCount = useGameStore((s) => s.getItemCount);
-  const setScreen = useGameStore((s) => s.setScreen);
   const pushBanner = useGameStore((s) => s.pushBanner);
 
   const viewport = useViewportMetrics();
@@ -67,9 +69,16 @@ export const MobileControlsOverlay: React.FC<MobileControlsOverlayProps> = ({ in
   const jumpPointerId = useRef<number | null>(null);
 
   const isCompact = touchLayout === 'compact' || viewport.isShortLandscape;
-  const joyMaxRadius = isCompact ? 32 : 40;
+  const isLeftHanded = touchHandedness === 'left';
 
-  // Ensure released/reset touch state if window loses focus or overlay unmounts
+  // Scaled pixel dimensions (never overlapping upper Mission/Map panels)
+  const joyPx = Math.round((isCompact ? 96 : 112) * joystickSize);
+  const knobPx = Math.round(joyPx * 0.38);
+  const joyMaxRadius = Math.round(joyPx * 0.36);
+  const firePx = Math.round((isCompact ? 64 : 72) * buttonSize);
+  const secPx = Math.round((isCompact ? 42 : 46) * buttonSize);
+
+  // Clean up every active pointer/button state on blur, visibility hide, orientation flip, or unmount
   useEffect(() => {
     const handleReset = () => {
       joyPointerId.current = null;
@@ -84,9 +93,11 @@ export const MobileControlsOverlay: React.FC<MobileControlsOverlayProps> = ({ in
     };
 
     window.addEventListener('blur', handleReset);
+    window.addEventListener('orientationchange', handleReset);
     document.addEventListener('visibilitychange', handleReset);
     return () => {
       window.removeEventListener('blur', handleReset);
+      window.removeEventListener('orientationchange', handleReset);
       document.removeEventListener('visibilitychange', handleReset);
       resetTouchActionState();
     };
@@ -104,25 +115,29 @@ export const MobileControlsOverlay: React.FC<MobileControlsOverlayProps> = ({ in
   const currentMag = magAmmo[equippedWeapon] ?? 0;
   const isReloading = reloadingUntil > performance.now();
 
-  // Virtual Analog Joystick Handlers
+  // Virtual Analog Joystick (360-degree normalized vector with clean deadzone)
   const updateJoystick = (cx: number, cy: number) => {
     const dx = cx - joyOrigin.current.x;
     const dy = cy - joyOrigin.current.y;
     const dist = Math.hypot(dx, dy);
-    const deadzone = 4;
+    const deadzone = joyMaxRadius * 0.1;
+
     if (dist <= deadzone) {
       setStickOffset({ x: 0, y: 0 });
       runtimeState.touchMoveX = 0;
       runtimeState.touchMoveY = 0;
       return;
     }
-    const clamped = Math.min(joyMaxRadius, dist);
+
+    const effectiveDist = Math.min(joyMaxRadius, dist) - deadzone;
+    const maxEffective = Math.max(1, joyMaxRadius - deadzone);
+    const mag = Math.min(1, effectiveDist / maxEffective);
     const ang = Math.atan2(dy, dx);
-    const kx = Math.cos(ang) * clamped;
-    const ky = Math.sin(ang) * clamped;
-    setStickOffset({ x: kx, y: ky });
-    runtimeState.touchMoveX = kx / joyMaxRadius;
-    runtimeState.touchMoveY = -ky / joyMaxRadius;
+    const clampVis = Math.min(joyMaxRadius, dist);
+
+    setStickOffset({ x: Math.cos(ang) * clampVis, y: Math.sin(ang) * clampVis });
+    runtimeState.touchMoveX = Math.cos(ang) * mag;
+    runtimeState.touchMoveY = -Math.sin(ang) * mag;
   };
 
   const onJoyDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -152,7 +167,7 @@ export const MobileControlsOverlay: React.FC<MobileControlsOverlayProps> = ({ in
     runtimeState.touchMoveY = 0;
   };
 
-  // Right-Side Touch Camera Rotation Area
+  // Independent Multitouch Camera Rotation Surface
   const onLookDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (lookPointerId.current !== null) return;
     try {
@@ -199,28 +214,29 @@ export const MobileControlsOverlay: React.FC<MobileControlsOverlayProps> = ({ in
     switchWeapon(next);
   };
 
-  const smallBtnSize = isCompact ? 'w-12 h-12 text-[9px]' : 'w-[52px] h-[52px] text-[10px]';
-  const fireBtnSize = isCompact ? 'w-[60px] h-[60px] text-xs' : 'w-16 h-16 text-sm';
-
   return (
     <div className="fixed inset-0 z-15 pointer-events-none touch-play-surface">
-      {/* Open Center-Right Touch Camera Swipe Pad */}
+      {/* Open Camera Aiming Swipe Pad (opposite joystick side so movement never interferes) */}
       <div
         onPointerDown={onLookDown}
         onPointerMove={onLookMove}
         onPointerUp={releaseLook}
         onPointerCancel={releaseLook}
         onLostPointerCapture={releaseLook}
-        className="fixed top-14 right-0 bottom-0 left-[32%] z-10 pointer-events-auto touch-play-surface"
+        className={`fixed top-14 bottom-0 z-10 pointer-events-auto touch-play-surface ${
+          isLeftHanded ? 'left-0 right-[30%]' : 'left-[30%] right-0'
+        }`}
         aria-label="Touch camera look pad"
       />
 
-      {/* BOTTOM-LEFT: Virtual 360-degree Movement Joystick + Sprint & Bag */}
+      {/* MOVEMENT CLUSTER: Fixed Safe Corner Transparent Virtual Joystick */}
       <div
-        className="fixed z-20 flex items-end gap-2.5 pointer-events-auto touch-play-surface"
+        className="fixed z-20 flex items-end pointer-events-auto touch-play-surface"
         style={{
-          bottom: 'max(0.75rem, env(safe-area-inset-bottom))',
-          left: 'max(0.75rem, env(safe-area-inset-left))',
+          bottom: 'max(0.85rem, env(safe-area-inset-bottom))',
+          ...(isLeftHanded
+            ? { right: 'max(0.85rem, env(safe-area-inset-right))' }
+            : { left: 'max(0.85rem, env(safe-area-inset-left))' }),
         }}
       >
         <div
@@ -232,62 +248,37 @@ export const MobileControlsOverlay: React.FC<MobileControlsOverlayProps> = ({ in
           role="slider"
           aria-label="Movement joystick"
           aria-valuetext={`${Math.round(runtimeState.touchMoveX * 100)}, ${Math.round(runtimeState.touchMoveY * 100)}`}
-          className={`relative rounded-full bg-zinc-950/55 border-2 border-zinc-600/75 backdrop-blur-sm flex items-center justify-center touch-play-surface shadow-xl ${
-            isCompact ? 'w-24 h-24' : 'w-28 h-28'
-          }`}
+          className="relative rounded-full border border-white/25 bg-black/25 backdrop-blur-sm flex items-center justify-center touch-play-surface shadow-xl"
+          style={{ width: `${joyPx}px`, height: `${joyPx}px` }}
         >
-          <div className="w-2.5 h-2.5 rounded-full bg-zinc-500/60 pointer-events-none" />
+          {/* Directional crosshair guides inside transparent base */}
+          <div className="absolute inset-2 rounded-full border border-white/10 pointer-events-none" />
+          <div className="w-2 h-2 rounded-full bg-white/35 pointer-events-none" />
           <div
-            className={`absolute rounded-full bg-zinc-100/90 border-2 border-red-500 shadow-lg pointer-events-none transition-transform duration-75 ${
-              isCompact ? 'w-10 h-10' : 'w-11 h-11'
-            }`}
+            className="absolute rounded-full bg-white/85 border-2 border-red-500 shadow-lg pointer-events-none"
             style={{
+              width: `${knobPx}px`,
+              height: `${knobPx}px`,
               transform: `translate(${stickOffset.x}px, ${stickOffset.y}px)`,
             }}
           />
         </div>
-
-        {/* Left Auxiliary Controls: Sprint Toggle & Bag/Crafting */}
-        <div className="flex flex-col gap-2 pb-0.5">
-          <button
-            type="button"
-            onPointerDown={(e) => e.stopPropagation()}
-            onClick={toggleSprint}
-            className={`rounded-full border backdrop-blur-sm font-bold uppercase flex flex-col items-center justify-center leading-tight active:scale-95 transition touch-play-surface ${smallBtnSize} ${
-              sprintActive
-                ? 'bg-amber-500 border-amber-200 text-zinc-950 shadow-lg shadow-amber-900/40'
-                : 'bg-zinc-950/75 border-zinc-700/85 text-zinc-200'
-            }`}
-            aria-pressed={sprintActive}
-            aria-label="Toggle sprint"
-          >
-            <Zap className="w-4 h-4 mb-0.5" />
-            <span>Run</span>
-          </button>
-
-          <button
-            type="button"
-            onPointerDown={(e) => e.stopPropagation()}
-            onClick={() => setScreen('inventory')}
-            className={`rounded-full bg-zinc-950/75 border border-zinc-700/85 backdrop-blur-sm text-amber-300 font-bold uppercase flex flex-col items-center justify-center leading-tight active:scale-95 transition touch-play-surface ${smallBtnSize}`}
-            aria-label="Open inventory and crafting"
-          >
-            <Backpack className="w-4 h-4 mb-0.5" />
-            <span>Bag</span>
-          </button>
-        </div>
       </div>
 
-      {/* BOTTOM-RIGHT: Ergonomic Circular Combat & Action Cluster */}
+      {/* COMBAT CLUSTER: Ergonomic Free Fire / CODM Circular Buttons */}
       <div
-        className="fixed z-20 flex flex-col items-end gap-2 pointer-events-auto touch-play-surface"
+        className={`fixed z-20 flex flex-col gap-2 pointer-events-auto touch-play-surface ${
+          isLeftHanded ? 'items-start' : 'items-end'
+        }`}
         style={{
-          bottom: 'max(0.75rem, env(safe-area-inset-bottom))',
-          right: 'max(0.75rem, env(safe-area-inset-right))',
+          bottom: 'max(0.85rem, env(safe-area-inset-bottom))',
+          ...(isLeftHanded
+            ? { left: 'max(0.85rem, env(safe-area-inset-left))' }
+            : { right: 'max(0.85rem, env(safe-area-inset-right))' }),
         }}
       >
-        {/* Top Context Row: Interact (when near) + Compact Weapon Switcher Pill */}
-        <div className="flex items-center gap-2">
+        {/* Top Row: Contextual Interact + Compact Weapon Switch Pill */}
+        <div className={`flex items-center gap-2 ${isLeftHanded ? 'flex-row-reverse' : ''}`}>
           {interactPrompt && (
             <button
               type="button"
@@ -296,11 +287,11 @@ export const MobileControlsOverlay: React.FC<MobileControlsOverlayProps> = ({ in
                 const msg = interactNearby();
                 if (msg) pushBanner(msg);
               }}
-              className="min-h-[44px] px-3.5 rounded-full bg-amber-500 active:bg-amber-400 border-2 border-amber-200 text-zinc-950 font-bold text-[11px] uppercase flex items-center gap-1.5 shadow-lg active:scale-95 transition touch-play-surface"
+              className="min-h-[40px] px-3 rounded-full bg-amber-500/90 active:bg-amber-400 border border-amber-200 text-zinc-950 font-bold text-[10px] uppercase flex items-center gap-1.5 shadow-lg active:scale-95 transition touch-play-surface"
               aria-label="Interact with nearby object"
             >
-              <Hand className="w-4 h-4 shrink-0" />
-              <span>Loot / Use</span>
+              <Hand className="w-3.5 h-3.5 shrink-0" />
+              <span>Use</span>
             </button>
           )}
 
@@ -308,7 +299,7 @@ export const MobileControlsOverlay: React.FC<MobileControlsOverlayProps> = ({ in
             type="button"
             onPointerDown={(e) => e.stopPropagation()}
             onClick={cycleUnlockedWeapon}
-            className="min-h-[40px] px-3 rounded-full bg-zinc-950/80 border border-zinc-700/85 backdrop-blur-sm text-zinc-100 text-[10px] font-bold uppercase flex items-center gap-1.5 active:scale-95 transition shadow touch-play-surface"
+            className="min-h-[38px] px-3 rounded-full hud-glass-btn text-zinc-100 text-[10px] font-bold uppercase flex items-center gap-1.5 active:scale-95 transition touch-play-surface"
             aria-label="Switch equipped weapon"
           >
             <RefreshCw className="w-3 h-3 text-red-400 shrink-0" />
@@ -319,22 +310,40 @@ export const MobileControlsOverlay: React.FC<MobileControlsOverlayProps> = ({ in
           </button>
         </div>
 
-        {/* Middle Arc Row: Reload + Jump */}
-        <div className="flex items-center gap-2.5 pr-1">
+        {/* Arc Row 1: Sprint + Reload + Jump (all cleanly smaller than Fire) */}
+        <div className={`flex items-center gap-2 ${isLeftHanded ? 'flex-row-reverse' : ''}`}>
+          <button
+            type="button"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={toggleSprint}
+            style={{ width: `${secPx}px`, height: `${secPx}px` }}
+            className={`rounded-full font-bold text-[9px] uppercase flex flex-col items-center justify-center leading-none active:scale-95 transition touch-play-surface ${
+              sprintActive
+                ? 'bg-amber-500/90 border border-amber-200 text-zinc-950 shadow-lg'
+                : 'hud-glass-btn text-zinc-200'
+            }`}
+            aria-pressed={sprintActive}
+            aria-label="Toggle sprint"
+          >
+            <Zap className="w-3.5 h-3.5 mb-0.5" />
+            <span>Run</span>
+          </button>
+
           <button
             type="button"
             onPointerDown={(e) => e.stopPropagation()}
             onClick={startReload}
-            className={`rounded-full border backdrop-blur-sm font-bold uppercase flex flex-col items-center justify-center leading-tight active:scale-95 transition touch-play-surface ${smallBtnSize} ${
+            style={{ width: `${secPx}px`, height: `${secPx}px` }}
+            className={`rounded-full font-bold text-[9px] uppercase flex flex-col items-center justify-center leading-none active:scale-95 transition touch-play-surface ${
               isReloading
-                ? 'bg-amber-600/85 border-amber-300 text-zinc-950 animate-pulse'
+                ? 'bg-amber-600/85 border border-amber-300 text-zinc-950 animate-pulse'
                 : currentMag === 0 && !weaponCfg.isMelee
-                ? 'bg-red-950/85 border-red-400 text-red-200 animate-pulse'
-                : 'bg-zinc-950/78 border-zinc-700/85 text-zinc-200'
+                ? 'bg-red-900/85 border border-red-400 text-red-100 animate-pulse'
+                : 'hud-glass-btn text-zinc-200'
             }`}
             aria-label="Reload weapon"
           >
-            <RotateCw className={`w-4 h-4 mb-0.5 ${isReloading ? 'animate-spin' : ''}`} />
+            <RotateCw className={`w-3.5 h-3.5 mb-0.5 ${isReloading ? 'animate-spin' : ''}`} />
             <span>{isReloading ? '...' : 'Rld'}</span>
           </button>
 
@@ -368,24 +377,26 @@ export const MobileControlsOverlay: React.FC<MobileControlsOverlayProps> = ({ in
                 runtimeState.touchJump = false;
               }
             }}
-            className={`rounded-full bg-zinc-950/78 border border-zinc-700/85 backdrop-blur-sm text-sky-300 font-bold uppercase flex flex-col items-center justify-center leading-tight active:scale-95 transition touch-play-surface ${smallBtnSize}`}
+            style={{ width: `${secPx}px`, height: `${secPx}px` }}
+            className="rounded-full hud-glass-btn text-sky-300 font-bold text-[9px] uppercase flex flex-col items-center justify-center leading-none active:scale-95 transition touch-play-surface"
             aria-label="Jump"
           >
-            <ArrowUp className="w-4 h-4 mb-0.5" />
+            <ArrowUp className="w-3.5 h-3.5 mb-0.5" />
             <span>Jump</span>
           </button>
         </div>
 
-        {/* Bottom Primary Row: Aim + Primary Circular FIRE */}
-        <div className="flex items-center gap-3">
+        {/* Bottom Primary Combat Arc: Aim + Enlarged Primary FIRE */}
+        <div className={`flex items-center gap-3 ${isLeftHanded ? 'flex-row-reverse' : ''}`}>
           <button
             type="button"
             onPointerDown={(e) => e.stopPropagation()}
             onClick={toggleAim}
-            className={`rounded-full border backdrop-blur-sm font-bold uppercase flex flex-col items-center justify-center leading-tight active:scale-95 transition touch-play-surface ${smallBtnSize} ${
+            style={{ width: `${secPx}px`, height: `${secPx}px` }}
+            className={`rounded-full font-bold text-[9px] uppercase flex flex-col items-center justify-center leading-none active:scale-95 transition touch-play-surface ${
               aimActive
-                ? 'bg-red-700 border-red-300 text-white shadow-lg shadow-red-950/60'
-                : 'bg-zinc-950/78 border-zinc-700/85 text-zinc-200'
+                ? 'bg-red-700/90 border border-red-300 text-white shadow-lg'
+                : 'hud-glass-btn text-zinc-200'
             }`}
             aria-pressed={aimActive}
             aria-label="Toggle shoulder aim"
@@ -428,10 +439,11 @@ export const MobileControlsOverlay: React.FC<MobileControlsOverlayProps> = ({ in
                 setFiringActive(false);
               }
             }}
-            className={`rounded-full border-2 font-display font-bold uppercase tracking-wider shadow-2xl flex flex-col items-center justify-center leading-none touch-play-surface transition ${fireBtnSize} ${
+            style={{ width: `${firePx}px`, height: `${firePx}px` }}
+            className={`rounded-full border-2 font-display text-xs sm:text-sm font-bold uppercase tracking-wider shadow-2xl flex flex-col items-center justify-center leading-none touch-play-surface transition ${
               firingActive
                 ? 'bg-red-500 border-white text-white scale-95'
-                : 'bg-red-600/90 border-red-200 text-white'
+                : 'bg-red-600/85 border-red-200/90 text-white'
             }`}
             aria-label={`Fire ${weaponCfg.name} (${effStats.magSize} round capacity)`}
           >

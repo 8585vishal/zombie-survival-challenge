@@ -1,4 +1,5 @@
-import React, { Component, ErrorInfo, ReactNode, Suspense, lazy, useState } from 'react';
+import React, { Component, ErrorInfo, ReactNode, Suspense, lazy, useEffect, useState } from 'react';
+import { soundEngine } from './audio/soundEngine';
 import { GameWorld } from './components/game/GameWorld';
 import { GameHUD } from './components/ui/GameHUD';
 import { LoadingScreen } from './components/ui/LoadingScreen';
@@ -74,6 +75,20 @@ export function App() {
   const screen = useGameStore((s) => s.screen);
   const [engineReady, setEngineReady] = useState(false);
 
+  useEffect(() => {
+    const syncAudio = () => {
+      if (document.visibilityState === 'visible') {
+        soundEngine.resumeAudio();
+      }
+    };
+    window.addEventListener('orientationchange', syncAudio);
+    document.addEventListener('visibilitychange', syncAudio);
+    return () => {
+      window.removeEventListener('orientationchange', syncAudio);
+      document.removeEventListener('visibilitychange', syncAudio);
+    };
+  }, []);
+
   if (!engineReady) {
     return (
       <ErrorBoundary>
@@ -84,7 +99,7 @@ export function App() {
 
   return (
     <ErrorBoundary>
-      <div className="relative w-full h-full overflow-hidden bg-zinc-950">
+      <div className="fixed inset-0 w-full h-[100dvh] overflow-hidden bg-zinc-950">
         <GameWorld />
 
         {screen === 'menu' && <MainMenu />}
