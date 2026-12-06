@@ -53,7 +53,7 @@ export const GameWorld: React.FC = () => {
     screen === 'credits';
 
   return (
-    <div className="fixed inset-0 w-full h-[100dvh] z-0">
+    <div className="fixed inset-0 w-full h-full z-0">
       <Canvas
         dpr={preset.dpr}
         shadows={preset.enableShadows}
@@ -103,16 +103,27 @@ export const GameWorld: React.FC = () => {
 };
 
 const ViewportResizeSync: React.FC = () => {
-  const { setSize, camera } = useThree();
+  const { setSize, camera, gl } = useThree();
 
   useEffect(() => {
     let rafId = 0;
     const syncSize = () => {
       cancelAnimationFrame(rafId);
       rafId = requestAnimationFrame(() => {
-        const w = Math.max(1, Math.round(window.visualViewport?.width ?? window.innerWidth));
-        const h = Math.max(1, Math.round(window.visualViewport?.height ?? window.innerHeight));
+        const parent = gl.domElement.parentElement;
+        const rect = parent?.getBoundingClientRect();
+        const docEl = document.documentElement;
+        const w = Math.max(
+          1,
+          Math.round(rect && rect.width > 0 ? rect.width : docEl?.clientWidth || window.innerWidth)
+        );
+        const h = Math.max(
+          1,
+          Math.round(rect && rect.height > 0 ? rect.height : docEl?.clientHeight || window.innerHeight)
+        );
         setSize(w, h);
+        gl.domElement.style.width = '100%';
+        gl.domElement.style.height = '100%';
         if (camera instanceof THREE.PerspectiveCamera) {
           camera.aspect = w / h;
           camera.updateProjectionMatrix();
@@ -122,18 +133,24 @@ const ViewportResizeSync: React.FC = () => {
 
     window.addEventListener('resize', syncSize);
     window.addEventListener('orientationchange', syncSize);
+    window.addEventListener('pageshow', syncSize);
     document.addEventListener('fullscreenchange', syncSize);
     window.visualViewport?.addEventListener('resize', syncSize);
     syncSize();
+    const t1 = window.setTimeout(syncSize, 80);
+    const t2 = window.setTimeout(syncSize, 280);
 
     return () => {
       cancelAnimationFrame(rafId);
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
       window.removeEventListener('resize', syncSize);
       window.removeEventListener('orientationchange', syncSize);
+      window.removeEventListener('pageshow', syncSize);
       document.removeEventListener('fullscreenchange', syncSize);
       window.visualViewport?.removeEventListener('resize', syncSize);
     };
-  }, [setSize, camera]);
+  }, [setSize, camera, gl]);
 
   return null;
 };

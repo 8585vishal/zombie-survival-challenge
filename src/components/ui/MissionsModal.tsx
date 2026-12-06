@@ -20,8 +20,8 @@ export const MissionsModal: React.FC = () => {
   const fmtTime = (sec: number) => `${Math.floor(sec / 60)}m ${Math.floor(sec % 60)}s`;
 
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-zinc-950/80 backdrop-blur-md pointer-events-auto overflow-y-auto">
-      <div className="w-full max-w-4xl bg-zinc-900 border border-zinc-800 rounded-xl p-6 shadow-2xl space-y-6">
+    <div className="fixed inset-0 w-full h-full z-30 flex justify-center p-3 sm:p-4 bg-zinc-950/80 backdrop-blur-md pointer-events-auto overflow-y-auto overflow-x-hidden safe-area-pad">
+      <div className="w-full max-w-4xl my-auto bg-zinc-900 border border-zinc-800 rounded-xl p-4 sm:p-6 shadow-2xl space-y-4 sm:space-y-6">
         <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
           <h2 className="font-display text-xl sm:text-2xl font-bold uppercase text-white">
             Missions, Challenges & Combat Record

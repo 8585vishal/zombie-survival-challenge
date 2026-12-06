@@ -76,16 +76,30 @@ export function App() {
   const [engineReady, setEngineReady] = useState(false);
 
   useEffect(() => {
-    const syncAudio = () => {
+    const syncViewportAnchor = () => {
+      try {
+        window.scrollTo(0, 0);
+      } catch {
+        // Ignore
+      }
       if (document.visibilityState === 'visible') {
         soundEngine.resumeAudio();
       }
     };
-    window.addEventListener('orientationchange', syncAudio);
-    document.addEventListener('visibilitychange', syncAudio);
+
+    syncViewportAnchor();
+    const t1 = window.setTimeout(syncViewportAnchor, 120);
+    const t2 = window.setTimeout(syncViewportAnchor, 360);
+
+    window.addEventListener('pageshow', syncViewportAnchor);
+    window.addEventListener('orientationchange', syncViewportAnchor);
+    document.addEventListener('visibilitychange', syncViewportAnchor);
     return () => {
-      window.removeEventListener('orientationchange', syncAudio);
-      document.removeEventListener('visibilitychange', syncAudio);
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+      window.removeEventListener('pageshow', syncViewportAnchor);
+      window.removeEventListener('orientationchange', syncViewportAnchor);
+      document.removeEventListener('visibilitychange', syncViewportAnchor);
     };
   }, []);
 
@@ -99,7 +113,7 @@ export function App() {
 
   return (
     <ErrorBoundary>
-      <div className="fixed inset-0 w-full h-[100dvh] overflow-hidden bg-zinc-950">
+      <div className="fixed inset-0 w-full h-full overflow-hidden bg-zinc-950">
         <GameWorld />
 
         {screen === 'menu' && <MainMenu />}

@@ -45,8 +45,8 @@ export const InventoryModal: React.FC = () => {
   const scrapCount = getItemCount('scrap');
 
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-zinc-950/80 backdrop-blur-md pointer-events-auto overflow-y-auto">
-      <div className="w-full max-w-5xl bg-zinc-900 border border-zinc-800 rounded-xl p-6 shadow-2xl space-y-5 max-h-[92vh] overflow-y-auto">
+    <div className="fixed inset-0 w-full h-full z-30 flex items-center justify-center p-3 sm:p-4 bg-zinc-950/80 backdrop-blur-md pointer-events-auto overflow-hidden safe-area-pad">
+      <div className="w-full max-w-5xl bg-zinc-900 border border-zinc-800 rounded-xl p-4 sm:p-6 shadow-2xl space-y-4 sm:space-y-5 max-h-[90dvh] overflow-y-auto">
         <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
           <div>
             <h2 className="font-display text-2xl font-bold uppercase text-white">

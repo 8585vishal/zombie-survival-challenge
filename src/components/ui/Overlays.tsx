@@ -96,7 +96,7 @@ export const SettingsModal: React.FC = () => {
 
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-zinc-950/85 backdrop-blur-md pointer-events-auto safe-area-pad">
-      <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto bg-zinc-900 border border-zinc-800 rounded-xl p-5 sm:p-6 shadow-2xl space-y-5">
+      <div className="w-full max-w-lg max-h-[90dvh] overflow-y-auto bg-zinc-900 border border-zinc-800 rounded-xl p-5 sm:p-6 shadow-2xl space-y-5">
         <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
           <h2 className="font-display text-2xl font-bold uppercase text-white flex items-center gap-2">
             <Volume2 className="w-5 h-5 text-red-500" /> Settings & Controls
@@ -363,7 +363,7 @@ export const HowToPlayModal: React.FC = () => {
   const setScreen = useGameStore((s) => s.setScreen);
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-zinc-950/85 backdrop-blur-md pointer-events-auto safe-area-pad">
-      <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto bg-zinc-900 border border-zinc-800 rounded-xl p-5 sm:p-6 shadow-2xl space-y-5">
+      <div className="w-full max-w-2xl max-h-[90dvh] overflow-y-auto bg-zinc-900 border border-zinc-800 rounded-xl p-5 sm:p-6 shadow-2xl space-y-5">
         <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
           <h2 className="font-display text-2xl font-bold uppercase text-white">Desktop & Mobile Controls</h2>
           <button onClick={() => setScreen('menu')} className="p-2 rounded bg-zinc-800 hover:bg-zinc-700">
@@ -415,7 +415,7 @@ export const CreditsModal: React.FC = () => {
   const setScreen = useGameStore((s) => s.setScreen);
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-zinc-950/90 backdrop-blur-lg pointer-events-auto safe-area-pad">
-      <div className="credits-fade-up w-full max-w-lg max-h-[90vh] overflow-y-auto bg-gradient-to-b from-zinc-900 to-zinc-950 border border-red-900/50 rounded-2xl p-6 sm:p-8 text-center shadow-2xl space-y-6">
+      <div className="credits-fade-up w-full max-w-lg max-h-[90dvh] overflow-y-auto bg-gradient-to-b from-zinc-900 to-zinc-950 border border-red-900/50 rounded-2xl p-6 sm:p-8 text-center shadow-2xl space-y-6">
         <div className="space-y-2 border-b border-zinc-800 pb-5">
           <div className="text-[11px] font-mono uppercase tracking-[0.3em] text-red-400">
             Official Game Credits

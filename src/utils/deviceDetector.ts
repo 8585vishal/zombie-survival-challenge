@@ -21,10 +21,13 @@ export interface ViewportMetrics {
 
 function getViewportSize(): { width: number; height: number } {
   if (typeof window === 'undefined') return { width: 1280, height: 720 };
+  const docEl = document.documentElement;
+  const cw = docEl?.clientWidth || window.innerWidth;
+  const ch = docEl?.clientHeight || window.innerHeight;
   const vv = window.visualViewport;
   return {
-    width: Math.round(vv ? vv.width : window.innerWidth),
-    height: Math.round(vv ? vv.height : window.innerHeight),
+    width: Math.round(vv && vv.scale === 1 ? vv.width : cw),
+    height: Math.round(vv && vv.scale === 1 ? vv.height : ch),
   };
 }
 
@@ -58,14 +61,25 @@ export function useViewportMetrics(): ViewportMetrics {
 
     window.addEventListener('resize', sync);
     window.addEventListener('orientationchange', sync);
+    window.addEventListener('pageshow', sync);
+    document.addEventListener('fullscreenchange', sync);
     window.visualViewport?.addEventListener('resize', sync);
     const mq = window.matchMedia?.('(orientation: portrait)');
     mq?.addEventListener?.('change', sync);
 
+    // Re-sync after initial browser address bar / viewport layout settles on cold load
+    sync();
+    const t1 = window.setTimeout(sync, 120);
+    const t2 = window.setTimeout(sync, 360);
+
     return () => {
       cancelAnimationFrame(rafId);
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
       window.removeEventListener('resize', sync);
       window.removeEventListener('orientationchange', sync);
+      window.removeEventListener('pageshow', sync);
+      document.removeEventListener('fullscreenchange', sync);
       window.visualViewport?.removeEventListener('resize', sync);
       mq?.removeEventListener?.('change', sync);
     };

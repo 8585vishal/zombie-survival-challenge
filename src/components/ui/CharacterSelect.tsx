@@ -24,8 +24,8 @@ export const CharacterSelect: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 z-20 flex items-center justify-center p-6 bg-zinc-950/85 backdrop-blur-md pointer-events-auto overflow-y-auto">
-      <div className="w-full max-w-4xl bg-zinc-900/95 border border-zinc-800 rounded-xl p-6 md:p-8 shadow-2xl space-y-6">
+    <div className="fixed inset-0 w-full h-full z-20 flex justify-center p-3 sm:p-6 bg-zinc-950/85 backdrop-blur-md pointer-events-auto overflow-y-auto overflow-x-hidden safe-area-pad">
+      <div className="w-full max-w-4xl my-auto bg-zinc-900/95 border border-zinc-800 rounded-xl p-4 sm:p-6 md:p-8 shadow-2xl space-y-4 sm:space-y-6">
         <div className="flex items-center justify-between border-b border-zinc-800 pb-4">
           <div>
             <h2 className="font-display text-3xl font-bold uppercase tracking-wider text-white">

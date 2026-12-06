@@ -110,14 +110,14 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ onReady }) => {
   }, [runPreload, attempt]);
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col items-center justify-center p-6 bg-zinc-950 text-zinc-100 safe-area-pad">
-      <div className="w-full max-w-md space-y-6 text-center">
-        <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-red-950/75 border border-red-800/70 text-red-300 text-[11px] font-mono uppercase tracking-[0.22em]">
-          <Skull className="w-4 h-4 text-red-500" />
+    <div className="fixed inset-0 w-full h-full z-50 overflow-y-auto overflow-x-hidden flex flex-col items-center p-4 sm:p-6 bg-zinc-950 text-zinc-100 safe-area-pad">
+      <div className="w-full max-w-md my-auto space-y-4 sm:space-y-6 text-center">
+        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-red-950/75 border border-red-800/70 text-red-300 text-[10px] sm:text-[11px] font-mono uppercase tracking-[0.2em]">
+          <Skull className="w-3.5 h-3.5 text-red-500" />
           Outbreak Protocol
         </div>
 
-        <h1 className="font-display text-4xl sm:text-5xl font-bold uppercase tracking-wider text-white leading-none">
+        <h1 className="font-display text-3xl sm:text-5xl font-bold uppercase tracking-wider text-white leading-none">
           ZOMBIE <span className="text-red-500">SURVIVAL</span>
           <br />
           CHALLENGE
