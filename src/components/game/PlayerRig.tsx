@@ -313,7 +313,11 @@ export const PlayerRig: React.FC = () => {
     if (k.KeyD || k.ArrowRight) moveR += 1;
     if (k.KeyA || k.ArrowLeft) moveR -= 1;
 
-    moveF += runtimeState.touchMoveY;
+    const touchForward =
+      runtimeState.touchAutoLock && runtimeState.touchMoveY >= -0.05
+        ? Math.max(runtimeState.touchMoveY, 1)
+        : runtimeState.touchMoveY;
+    moveF += touchForward;
     moveR += runtimeState.touchMoveX;
 
     const inputLen = Math.hypot(moveF, moveR);

@@ -62,6 +62,7 @@ export interface LiveRuntimeState {
   touchSprint: boolean;
   touchFire: boolean;
   touchJump: boolean;
+  touchAutoLock: boolean;
   zombies: ZombieEntity[];
   doors: WorldDoor[];
   survivorTransforms: Record<string, LiveSurvivorTransform>;
@@ -109,6 +110,7 @@ export const runtimeState: LiveRuntimeState = {
   touchSprint: false,
   touchFire: false,
   touchJump: false,
+  touchAutoLock: false,
   zombies: [],
   doors: [],
   survivorTransforms: {},

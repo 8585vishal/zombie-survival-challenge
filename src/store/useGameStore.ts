@@ -608,6 +608,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       runtimeState.touchFire = false;
       runtimeState.touchJump = false;
       runtimeState.touchSprint = false;
+      runtimeState.touchAutoLock = false;
       runtimeState.aiming = false;
     }
     set((s) => {
@@ -652,6 +653,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       runtimeState.touchFire = false;
       runtimeState.touchJump = false;
       runtimeState.touchSprint = false;
+      runtimeState.touchAutoLock = false;
       runtimeState.aiming = false;
     }
 
@@ -702,6 +704,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
     runtimeState.timeOfDay = 0.35;
     runtimeState.lastInteractAt = 0;
     runtimeState.activeInteractPrompt = null;
+    runtimeState.touchAutoLock = false;
+    runtimeState.touchMoveX = 0;
+    runtimeState.touchMoveY = 0;
     runtimeState.survivorTransforms = {};
 
     set((prev) => ({
@@ -826,6 +831,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
     soundEngine.startAmbience();
     runtimeState.stamina = s.maxStamina;
     runtimeState.timeOfDay = s.timeOfDay;
+    runtimeState.touchAutoLock = false;
+    runtimeState.touchMoveX = 0;
+    runtimeState.touchMoveY = 0;
     set({
       screen: 'playing',
       previousScreen: 'playing',
@@ -1097,6 +1105,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
     }
 
     if (nextHp <= 0) {
+      runtimeState.touchAutoLock = false;
+      runtimeState.touchMoveX = 0;
+      runtimeState.touchMoveY = 0;
       soundEngine.stopAmbience();
       set({
         hp: 0,
@@ -1144,6 +1155,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
     runtimeState.cameraShake = Math.min(0.6, runtimeState.cameraShake + 0.34);
     const nextHp = Math.max(0, s.hp - amount);
     if (nextHp <= 0) {
+      runtimeState.touchAutoLock = false;
+      runtimeState.touchMoveX = 0;
+      runtimeState.touchMoveY = 0;
       soundEngine.stopAmbience();
       set({
         hp: 0,
@@ -1526,6 +1540,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
 
   spawnBoss: (kind) => {
+    runtimeState.touchAutoLock = false;
+    runtimeState.touchMoveX = 0;
+    runtimeState.touchMoveY = 0;
     const def = BOSS_DEFS[kind];
     runtimeState.zombies.push(buildBossZombie(kind));
     soundEngine.play('zombieGrowl');
@@ -2168,6 +2185,9 @@ function checkAndAdvanceMission(
   const nextIndex = s.currentMissionIndex + 1;
   if (nextIndex >= STORY_MISSIONS.length) {
     soundEngine.stopAmbience();
+    runtimeState.touchAutoLock = false;
+    runtimeState.touchMoveX = 0;
+    runtimeState.touchMoveY = 0;
     set((prev) => ({
       missionsCompleted: STORY_MISSIONS.length,
       xp: prev.xp + completedDef.rewardXp,
@@ -2185,6 +2205,11 @@ function checkAndAdvanceMission(
 
   const nextDef = STORY_MISSIONS[nextIndex];
   const now = performance.now();
+  if (nextDef.cutsceneCam) {
+    runtimeState.touchAutoLock = false;
+    runtimeState.touchMoveX = 0;
+    runtimeState.touchMoveY = 0;
+  }
   set((prev) => ({
     currentMissionIndex: nextIndex,
     missionsCompleted: nextIndex,

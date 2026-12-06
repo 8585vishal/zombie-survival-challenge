@@ -1,13 +1,18 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowUp,
+  ChevronsUp,
   Crosshair,
   Flame,
   Hand,
+  Lock,
+  LockOpen,
   RefreshCw,
   RotateCw,
+  Square,
   Zap,
 } from 'lucide-react';
+import { soundEngine } from '../../audio/soundEngine';
 import { WEAPONS } from '../../data/gameData';
 import { runtimeState } from '../../store/runtimeState';
 import { useGameStore } from '../../store/useGameStore';
@@ -25,14 +30,17 @@ function resetTouchActionState(): void {
   runtimeState.touchFire = false;
   runtimeState.touchJump = false;
   runtimeState.touchSprint = false;
+  runtimeState.touchAutoLock = false;
   runtimeState.aiming = false;
 }
 
 /**
- * Free Fire / BGMI / CODM-style multitouch landscape control system:
- * - Bottom-left (or mirrored if left-handed): fixed-anchor transparent circular analog joystick
+ * Free Fire / BGMI / CODM-style multitouch landscape control system with Forward Lock:
+ * - Bottom-left (or mirrored): fixed-anchor transparent circular analog joystick
+ *   supporting upward flick / drag-above threshold to latch Forward Auto-Lock ("LOCK"),
+ *   backward pull or UNLOCK/STOP tap to cancel cleanly without releasing camera or combat
  * - Open center-right swipe surface: independent camera rotation tracked by pointerId
- * - Bottom-right (or mirrored if left-handed): enlarged primary circular FIRE button surrounded by
+ * - Bottom-right (or mirrored): enlarged primary circular FIRE button surrounded by
  *   compact circular glass secondary buttons (Aim, Jump, Reload, Sprint, Weapon Swap, Interact)
  */
 export const MobileControlsOverlay: React.FC<MobileControlsOverlayProps> = ({ interactPrompt }) => {
@@ -48,6 +56,8 @@ export const MobileControlsOverlay: React.FC<MobileControlsOverlayProps> = ({ in
   const weaponDurability = useGameStore((s) => s.weaponDurability);
   const weaponAttachments = useGameStore((s) => s.weaponAttachments);
   const reloadingUntil = useGameStore((s) => s.reloadingUntil);
+  const screen = useGameStore((s) => s.screen);
+  const cutsceneActive = useGameStore((s) => Boolean(s.cutscene?.active));
 
   const interactNearby = useGameStore((s) => s.interactNearby);
   const startReload = useGameStore((s) => s.startReload);
@@ -60,9 +70,13 @@ export const MobileControlsOverlay: React.FC<MobileControlsOverlayProps> = ({ in
   const [sprintActive, setSprintActive] = useState(false);
   const [aimActive, setAimActive] = useState(false);
   const [firingActive, setFiringActive] = useState(false);
+  const [autoLock, setAutoLock] = useState(false);
+  const [lockHover, setLockHover] = useState(false);
 
   const joyPointerId = useRef<number | null>(null);
   const joyOrigin = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const joyPrevY = useRef<{ dy: number; t: number }>({ dy: 0, t: 0 });
+  const autoLockRef = useRef(false);
   const lookPointerId = useRef<number | null>(null);
   const lookLast = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const firePointerId = useRef<number | null>(null);
@@ -71,12 +85,37 @@ export const MobileControlsOverlay: React.FC<MobileControlsOverlayProps> = ({ in
   const isCompact = touchLayout === 'compact' || viewport.isShortLandscape;
   const isLeftHanded = touchHandedness === 'left';
 
-  // Scaled pixel dimensions (never overlapping upper Mission/Map panels)
+  // Scaled pixel dimensions
   const joyPx = Math.round((isCompact ? 96 : 112) * joystickSize);
   const knobPx = Math.round(joyPx * 0.38);
   const joyMaxRadius = Math.round(joyPx * 0.36);
   const firePx = Math.round((isCompact ? 64 : 72) * buttonSize);
   const secPx = Math.round((isCompact ? 42 : 46) * buttonSize);
+
+  const setLockState = (locked: boolean) => {
+    if (autoLockRef.current === locked) return;
+    autoLockRef.current = locked;
+    runtimeState.touchAutoLock = locked;
+    setAutoLock(locked);
+  };
+
+  const stopAutoMove = () => {
+    setLockState(false);
+    setLockHover(false);
+    runtimeState.touchMoveX = 0;
+    runtimeState.touchMoveY = 0;
+    setStickOffset({ x: 0, y: 0 });
+    soundEngine.play('uiClick');
+  };
+
+  // Clear auto-lock when leaving active gameplay or starting a cutscene
+  useEffect(() => {
+    if (screen !== 'playing' || cutsceneActive) {
+      setLockState(false);
+      setLockHover(false);
+      setStickOffset({ x: 0, y: 0 });
+    }
+  }, [screen, cutsceneActive]);
 
   // Clean up every active pointer/button state on blur, visibility hide, orientation flip, or unmount
   useEffect(() => {
@@ -85,10 +124,13 @@ export const MobileControlsOverlay: React.FC<MobileControlsOverlayProps> = ({ in
       lookPointerId.current = null;
       firePointerId.current = null;
       jumpPointerId.current = null;
+      autoLockRef.current = false;
       setStickOffset({ x: 0, y: 0 });
       setSprintActive(false);
       setAimActive(false);
       setFiringActive(false);
+      setAutoLock(false);
+      setLockHover(false);
       resetTouchActionState();
     };
 
@@ -115,15 +157,23 @@ export const MobileControlsOverlay: React.FC<MobileControlsOverlayProps> = ({ in
   const currentMag = magAmmo[equippedWeapon] ?? 0;
   const isReloading = reloadingUntil > performance.now();
 
-  // Virtual Analog Joystick (360-degree normalized vector with clean deadzone)
+  // Virtual Analog Joystick with deliberate upward swipe / drag-beyond Forward Lock
   const updateJoystick = (cx: number, cy: number) => {
+    const now = performance.now();
     const dx = cx - joyOrigin.current.x;
     const dy = cy - joyOrigin.current.y;
     const dist = Math.hypot(dx, dy);
     const deadzone = joyMaxRadius * 0.1;
 
+    // Velocity sample for quick upward flick detection
+    const dtMs = Math.max(1, now - joyPrevY.current.t);
+    const upwardDelta = joyPrevY.current.dy - dy; // positive = moved upward
+    const isUpwardFlick = dtMs < 110 && upwardDelta > joyMaxRadius * 0.55;
+    joyPrevY.current = { dy, t: now };
+
     if (dist <= deadzone) {
       setStickOffset({ x: 0, y: 0 });
+      setLockHover(false);
       runtimeState.touchMoveX = 0;
       runtimeState.touchMoveY = 0;
       return;
@@ -135,9 +185,29 @@ export const MobileControlsOverlay: React.FC<MobileControlsOverlayProps> = ({ in
     const ang = Math.atan2(dy, dx);
     const clampVis = Math.min(joyMaxRadius, dist);
 
+    const moveX = Math.cos(ang) * mag;
+    const moveY = -Math.sin(ang) * mag; // +1 = up/forward, -1 = down/backward
+
+    // Backward pull immediately cancels active Forward Lock
+    if (autoLockRef.current && moveY < -0.28) {
+      setLockState(false);
+      setLockHover(false);
+    } else if (!autoLockRef.current) {
+      const mostlyForward = Math.abs(dx) <= joyMaxRadius * 0.9;
+      const inLockZone = -dy >= joyMaxRadius * 1.48 && mostlyForward;
+      const flickTriggered = isUpwardFlick && -dy >= joyMaxRadius * 1.08 && mostlyForward;
+      const approachingLock = -dy >= joyMaxRadius * 1.08 && mostlyForward;
+      setLockHover(approachingLock);
+
+      if (inLockZone || flickTriggered) {
+        setLockState(true);
+        soundEngine.play('uiClick');
+      }
+    }
+
     setStickOffset({ x: Math.cos(ang) * clampVis, y: Math.sin(ang) * clampVis });
-    runtimeState.touchMoveX = Math.cos(ang) * mag;
-    runtimeState.touchMoveY = -Math.sin(ang) * mag;
+    runtimeState.touchMoveX = moveX;
+    runtimeState.touchMoveY = moveY;
   };
 
   const onJoyDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -150,6 +220,7 @@ export const MobileControlsOverlay: React.FC<MobileControlsOverlayProps> = ({ in
     joyPointerId.current = e.pointerId;
     const rect = e.currentTarget.getBoundingClientRect();
     joyOrigin.current = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    joyPrevY.current = { dy: e.clientY - joyOrigin.current.y, t: performance.now() };
     updateJoystick(e.clientX, e.clientY);
   };
 
@@ -162,7 +233,9 @@ export const MobileControlsOverlay: React.FC<MobileControlsOverlayProps> = ({ in
   const releaseJoystick = (e: React.PointerEvent<HTMLDivElement>) => {
     if (joyPointerId.current !== e.pointerId) return;
     joyPointerId.current = null;
+    setLockHover(false);
     setStickOffset({ x: 0, y: 0 });
+    // Releasing the thumb leaves Forward Lock engaged if already locked; only clears manual vector
     runtimeState.touchMoveX = 0;
     runtimeState.touchMoveY = 0;
   };
@@ -216,7 +289,7 @@ export const MobileControlsOverlay: React.FC<MobileControlsOverlayProps> = ({ in
 
   return (
     <div className="fixed inset-0 z-15 pointer-events-none touch-play-surface">
-      {/* Open Camera Aiming Swipe Pad (opposite joystick side so movement never interferes) */}
+      {/* Open Camera Aiming Swipe Pad */}
       <div
         onPointerDown={onLookDown}
         onPointerMove={onLookMove}
@@ -229,9 +302,11 @@ export const MobileControlsOverlay: React.FC<MobileControlsOverlayProps> = ({ in
         aria-label="Touch camera look pad"
       />
 
-      {/* MOVEMENT CLUSTER: Fixed Safe Corner Transparent Virtual Joystick */}
+      {/* MOVEMENT CLUSTER: Fixed Safe Corner Joystick + Forward LOCK Indicator / Stop Control */}
       <div
-        className="fixed z-20 flex items-end pointer-events-auto touch-play-surface"
+        className={`fixed z-20 flex flex-col gap-2 pointer-events-auto touch-play-surface ${
+          isLeftHanded ? 'items-end' : 'items-start'
+        }`}
         style={{
           bottom: 'max(0.85rem, env(safe-area-inset-bottom))',
           ...(isLeftHanded
@@ -239,6 +314,62 @@ export const MobileControlsOverlay: React.FC<MobileControlsOverlayProps> = ({ in
             : { left: 'max(0.85rem, env(safe-area-inset-left))' }),
         }}
       >
+        {/* LOCK / UNLOCK + STOP Controls Row Seated Directly Above Joystick */}
+        <div className={`flex items-center gap-1.5 ${isLeftHanded ? 'flex-row-reverse' : ''}`}>
+          <button
+            type="button"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={() => {
+              if (autoLock) {
+                stopAutoMove();
+              } else {
+                setLockState(true);
+                soundEngine.play('uiClick');
+              }
+            }}
+            aria-pressed={autoLock}
+            aria-label={autoLock ? 'Unlock forward movement' : 'Lock forward movement'}
+            className={`min-h-[34px] px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider flex items-center gap-1 border transition active:scale-95 shadow-lg touch-play-surface ${
+              autoLock
+                ? 'bg-emerald-500/90 border-emerald-200 text-zinc-950 animate-pulse'
+                : lockHover
+                ? 'bg-amber-500/90 border-amber-200 text-zinc-950 scale-105'
+                : 'hud-glass-btn text-zinc-200 hover:bg-white/10'
+            }`}
+          >
+            {autoLock ? (
+              <>
+                <Lock className="w-3 h-3 shrink-0" />
+                <span>LOCK</span>
+              </>
+            ) : lockHover ? (
+              <>
+                <ChevronsUp className="w-3.5 h-3.5 shrink-0" />
+                <span>LOCK</span>
+              </>
+            ) : (
+              <>
+                <LockOpen className="w-3 h-3 shrink-0 text-zinc-400" />
+                <span>LOCK</span>
+              </>
+            )}
+          </button>
+
+          {autoLock && (
+            <button
+              type="button"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={stopAutoMove}
+              aria-label="Stop automatic forward movement"
+              className="min-h-[34px] px-2.5 py-1 rounded-full bg-red-600/90 border border-red-200/80 text-white text-[10px] font-bold uppercase tracking-wider flex items-center gap-1 active:scale-95 shadow-lg touch-play-surface"
+            >
+              <Square className="w-2.5 h-2.5 fill-current shrink-0" />
+              <span>Stop</span>
+            </button>
+          )}
+        </div>
+
+        {/* Circular Virtual Analog Joystick */}
         <div
           onPointerDown={onJoyDown}
           onPointerMove={onJoyMove}
@@ -247,19 +378,45 @@ export const MobileControlsOverlay: React.FC<MobileControlsOverlayProps> = ({ in
           onLostPointerCapture={releaseJoystick}
           role="slider"
           aria-label="Movement joystick"
-          aria-valuetext={`${Math.round(runtimeState.touchMoveX * 100)}, ${Math.round(runtimeState.touchMoveY * 100)}`}
-          className="relative rounded-full border border-white/25 bg-black/25 backdrop-blur-sm flex items-center justify-center touch-play-surface shadow-xl"
+          aria-valuetext={
+            autoLock
+              ? 'Forward locked'
+              : `${Math.round(runtimeState.touchMoveX * 100)}, ${Math.round(runtimeState.touchMoveY * 100)}`
+          }
+          className={`relative rounded-full backdrop-blur-sm flex items-center justify-center touch-play-surface shadow-xl transition-colors ${
+            autoLock
+              ? 'border-2 border-emerald-400/90 bg-emerald-950/30 shadow-emerald-500/20'
+              : lockHover
+              ? 'border-2 border-amber-400/90 bg-amber-950/25'
+              : 'border border-white/25 bg-black/25'
+          }`}
           style={{ width: `${joyPx}px`, height: `${joyPx}px` }}
         >
-          {/* Directional crosshair guides inside transparent base */}
+          {/* Upward lock rail cue */}
+          <ChevronsUp
+            className={`absolute top-1.5 w-3.5 h-3.5 pointer-events-none transition-opacity ${
+              autoLock
+                ? 'text-emerald-300 opacity-100 animate-bounce'
+                : lockHover
+                ? 'text-amber-300 opacity-100'
+                : 'text-white/30 opacity-75'
+            }`}
+          />
           <div className="absolute inset-2 rounded-full border border-white/10 pointer-events-none" />
           <div className="w-2 h-2 rounded-full bg-white/35 pointer-events-none" />
           <div
-            className="absolute rounded-full bg-white/85 border-2 border-red-500 shadow-lg pointer-events-none"
+            className={`absolute rounded-full shadow-lg pointer-events-none ${
+              autoLock
+                ? 'bg-emerald-300 border-2 border-white'
+                : 'bg-white/85 border-2 border-red-500'
+            }`}
             style={{
               width: `${knobPx}px`,
               height: `${knobPx}px`,
-              transform: `translate(${stickOffset.x}px, ${stickOffset.y}px)`,
+              transform:
+                autoLock && stickOffset.x === 0 && stickOffset.y === 0
+                  ? `translate(0px, ${-Math.round(joyMaxRadius * 0.62)}px)`
+                  : `translate(${stickOffset.x}px, ${stickOffset.y}px)`,
             }}
           />
         </div>
@@ -310,7 +467,7 @@ export const MobileControlsOverlay: React.FC<MobileControlsOverlayProps> = ({ in
           </button>
         </div>
 
-        {/* Arc Row 1: Sprint + Reload + Jump (all cleanly smaller than Fire) */}
+        {/* Arc Row 1: Sprint + Reload + Jump */}
         <div className={`flex items-center gap-2 ${isLeftHanded ? 'flex-row-reverse' : ''}`}>
           <button
             type="button"
