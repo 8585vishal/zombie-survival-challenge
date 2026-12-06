@@ -154,7 +154,18 @@ export const PlayerRig: React.FC = () => {
       keysRef.current[e.code] = false;
     };
 
+    const lastTouchTimeRef = { current: 0 };
+
+    const onPointerDownTrackTouch = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') {
+        lastTouchTimeRef.current = performance.now();
+      }
+    };
+
+    const isSyntheticMouseFromTouch = () => performance.now() - lastTouchTimeRef.current < 700;
+
     const onMouseMove = (e: MouseEvent) => {
+      if (isSyntheticMouseFromTouch()) return;
       const st = useGameStore.getState();
       if (st.screen !== 'playing' || st.hp <= 0) return;
       const locked = document.pointerLockElement === gl.domElement;
@@ -165,8 +176,9 @@ export const PlayerRig: React.FC = () => {
     };
 
     const onMouseDown = (e: MouseEvent) => {
+      if (isSyntheticMouseFromTouch()) return;
       const st = useGameStore.getState();
-      if (st.screen !== 'playing' || st.hp <= 0) return;
+      if (st.screen !== 'playing' || st.hp <= 0 || st.mobileControls) return;
       if (e.target !== gl.domElement) return;
       if (e.button === 0) {
         mouseDownLeftRef.current = true;
@@ -195,6 +207,7 @@ export const PlayerRig: React.FC = () => {
       if (useGameStore.getState().screen === 'playing') e.preventDefault();
     };
 
+    window.addEventListener('pointerdown', onPointerDownTrackTouch, { passive: true });
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('mousemove', onMouseMove);
@@ -203,6 +216,7 @@ export const PlayerRig: React.FC = () => {
     window.addEventListener('contextmenu', onContextMenu);
 
     return () => {
+      window.removeEventListener('pointerdown', onPointerDownTrackTouch);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('mousemove', onMouseMove);

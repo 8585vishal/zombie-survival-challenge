@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef } from 'react';
 import {
   Backpack,
   ClipboardList,
@@ -16,21 +16,19 @@ import {
   ShieldAlert,
   FastForward,
   Users,
-  Smartphone,
 } from 'lucide-react';
 import {
   ATTACHMENTS_META,
   BOSS_DEFS,
-  MAP_BUILDINGS,
   STORY_MISSIONS,
   WEAPONS,
-  WORLD_HALF_SIZE,
 } from '../../data/gameData';
 import { runtimeState } from '../../store/runtimeState';
 import { useGameStore } from '../../store/useGameStore';
 import { getEffectiveWeaponStats } from '../../store/weaponUtils';
 import { CompanionCommand, WeaponId } from '../../types/game';
-import { MobileControlsOverlay } from './MobileControlsOverlay';
+import { MobileHUD } from './MobileHUD';
+import { TacticalMinimap } from './TacticalMinimap';
 
 function formatClock24(timeOfDay: number): string {
   // 0.0 = 06:00 dawn, 0.25 = 12:00 noon, 0.5 = 18:00 dusk, 0.75 = 00:00 midnight
@@ -89,17 +87,6 @@ export const GameHUD: React.FC = () => {
   const skipCutscene = useGameStore((s) => s.skipCutscene);
   const dismissRadio = useGameStore((s) => s.dismissRadio);
 
-  const minimapRef = useRef<HTMLCanvasElement>(null);
-  const [isPortraitMobile, setIsPortraitMobile] = useState(
-    typeof window !== 'undefined' && window.innerHeight > window.innerWidth
-  );
-
-  useEffect(() => {
-    const onResize = () => setIsPortraitMobile(window.innerHeight > window.innerWidth);
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
-  }, []);
-
   const weaponCfg = WEAPONS[equippedWeapon];
   const equippedAtts = weaponAttachments[equippedWeapon] ?? [];
   const effStats = getEffectiveWeaponStats(
@@ -143,98 +130,6 @@ export const GameHUD: React.FC = () => {
       ? Math.round(Math.hypot(missionDef.markerPos[0] - px, missionDef.markerPos[2] - pz))
       : null;
 
-  useEffect(() => {
-    const canvas = minimapRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    const size = canvas.width;
-    const scale = size / (WORLD_HALF_SIZE * 2);
-    const toMap = (wx: number, wz: number): [number, number] => [
-      size / 2 + wx * scale,
-      size / 2 + wz * scale,
-    ];
-
-    ctx.fillStyle = '#07090d';
-    ctx.fillRect(0, 0, size, size);
-
-    ctx.strokeStyle = '#18181b';
-    ctx.lineWidth = 1;
-    for (let g = 24; g < size; g += 24) {
-      ctx.beginPath();
-      ctx.moveTo(g, 0);
-      ctx.lineTo(g, size);
-      ctx.moveTo(0, g);
-      ctx.lineTo(size, g);
-      ctx.stroke();
-    }
-
-    ctx.fillStyle = '#27272a';
-    const [rx] = toMap(-7, 0);
-    ctx.fillRect(rx, 0, 14 * scale, size);
-    const [, rz1] = toMap(0, -20.5);
-    ctx.fillRect(0, rz1, size, 13 * scale);
-
-    ctx.fillStyle = '#52525b';
-    for (const b of MAP_BUILDINGS) {
-      const [bx, bz] = toMap(b.x - b.width / 2, b.z - b.depth / 2);
-      ctx.fillRect(bx, bz, b.width * scale, b.depth * scale);
-    }
-
-    const [sx, sz] = toMap(0, 0);
-    ctx.strokeStyle = '#10b981';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.arc(sx, sz, 9 * scale, 0, Math.PI * 2);
-    ctx.stroke();
-
-    if (mode === 'story' && missionDef?.markerPos) {
-      const [ox, oz] = toMap(missionDef.markerPos[0], missionDef.markerPos[2]);
-      ctx.strokeStyle = '#facc15';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.arc(ox, oz, 5.5, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-
-    ctx.fillStyle = '#f59e0b';
-    for (const l of lootNodes) {
-      if (l.collected) continue;
-      const [lx, lz] = toMap(l.x, l.z);
-      ctx.fillRect(lx - 1.8, lz - 1.8, 3.6, 3.6);
-    }
-
-    // Companions (cyan)
-    for (const sv of survivors) {
-      if (sv.state === 'rescued') continue;
-      const [svx, svz] = toMap(sv.x, sv.z);
-      ctx.fillStyle = sv.state === 'trapped' ? '#fbbf24' : '#38bdf8';
-      ctx.fillRect(svx - 2, svz - 2, 4, 4);
-    }
-
-    const [ex, ez] = toMap(40, 48);
-    ctx.fillStyle = vehicleRepaired ? '#10b981' : '#38bdf8';
-    ctx.beginPath();
-    ctx.arc(ex, ez, 4, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = '#ef4444';
-    for (const z of runtimeState.zombies) {
-      if (z.state === 'dead') continue;
-      const [zx, zz] = toMap(z.x, z.z);
-      ctx.beginPath();
-      ctx.arc(zx, zz, z.type === 'boss' ? 4.2 : 2.1, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    const [mx, mz] = toMap(playerPos[0], playerPos[2]);
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.arc(mx, mz, 3.5, 0, Math.PI * 2);
-    ctx.fill();
-  }, [playerPos, lootNodes, survivors, vehicleRepaired, mode, missionDef]);
-
   const isNight = timeOfDay > 0.55 || timeOfDay < 0.08;
   const WeatherIcon =
     weather === 'thunderstorm'
@@ -247,7 +142,19 @@ export const GameHUD: React.FC = () => {
       ? Cloud
       : Sun;
 
-  // Render Widescreen Skippable Cutscene Overlay
+  // Render dedicated landscape mobile HUD on touch devices (desktop stays untouched below)
+  if (mobileControls) {
+    return (
+      <MobileHUD
+        interactPrompt={interactPrompt}
+        reticleNode={
+          <TacticalReticle reloadTotalMs={effStats.reloadTime * 1000} reloadingUntil={reloadingUntil} />
+        }
+      />
+    );
+  }
+
+  // Render Widescreen Skippable Cutscene Overlay (Desktop)
   if (cutscene?.active) {
     return (
       <div className="fixed inset-0 z-20 pointer-events-auto flex flex-col justify-between">
@@ -286,15 +193,6 @@ export const GameHUD: React.FC = () => {
           className="fixed inset-0 pointer-events-none damage-vignette-flash"
           style={{ boxShadow: 'inset 0 0 120px 50px rgba(220,38,38,0.75)' }}
         />
-      )}
-
-      {mobileControls && <MobileControlsOverlay interactPrompt={interactPrompt} />}
-
-      {/* Portrait Mobile Orientation Advisory Pill */}
-      {mobileControls && isPortraitMobile && (
-        <div className="fixed top-2 left-1/2 -translate-x-1/2 z-20 px-3 py-1 rounded-full bg-amber-950/90 border border-amber-500/70 text-[10px] font-bold uppercase text-amber-300 flex items-center gap-1.5 shadow-lg">
-          <Smartphone className="w-3 h-3" /> Rotate to Landscape for Best Controls
-        </div>
       )}
 
       {/* TOP BAR */}
@@ -434,31 +332,12 @@ export const GameHUD: React.FC = () => {
           )}
         </div>
 
-        {/* Top-Right: Tactical Radar + Kill Counter + Mobile Ammo/Pause Quick Bar */}
+        {/* Top-Right: Tactical Radar + Kill Counter */}
         <div className="flex flex-col items-end gap-1.5 sm:gap-2 pointer-events-auto">
           <div className="bg-zinc-950/85 border border-zinc-800 rounded-lg p-1 sm:p-1.5 shadow-2xl backdrop-blur-md">
-            <canvas
-              ref={minimapRef}
-              width={148}
-              height={148}
-              className="rounded block w-24 h-24 sm:w-32 sm:h-32 md:w-[148px] md:h-[148px]"
-            />
+            <TacticalMinimap className="w-24 h-24 sm:w-32 sm:h-32 md:w-[148px] md:h-[148px]" />
           </div>
           <div className="flex items-center gap-1.5">
-            {mobileControls && (
-              <>
-                <span className="px-2 py-1 rounded bg-zinc-950/85 border border-zinc-800 text-[11px] font-display font-bold text-red-400">
-                  {weaponCfg.isMelee ? '∞' : `${magAmmo[equippedWeapon]}/${reserveAmmo}`}
-                </span>
-                <button
-                  onClick={() => setScreen('paused')}
-                  className="p-1.5 rounded bg-zinc-950/85 border border-zinc-800 text-zinc-200"
-                  aria-label="Pause"
-                >
-                  <Pause className="w-3.5 h-3.5" />
-                </button>
-              </>
-            )}
             <div className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-zinc-950/85 border border-zinc-800 text-[11px] sm:text-xs font-semibold backdrop-blur-md">
               <Skull className="w-3.5 h-3.5 text-red-500" />
               <span>{killsTotal}</span>

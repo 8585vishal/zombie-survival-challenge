@@ -7,15 +7,19 @@
   body,
   #root {
     width: 100%;
-    height: 100%;
+    height: 100vh;
+    height: 100dvh;
     margin: 0;
     padding: 0;
     background-color: #09090b;
     color: #f4f4f5;
     font-family: 'Inter', system-ui, sans-serif;
     overscroll-behavior: none;
+    overflow: hidden;
     -webkit-tap-highlight-color: transparent;
     -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
   }
 }
 
@@ -26,13 +30,34 @@
 .touch-play-surface {
   touch-action: none;
   overscroll-behavior: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .safe-area-pad {
-  padding-top: max(0.75rem, env(safe-area-inset-top));
-  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
-  padding-left: max(0.75rem, env(safe-area-inset-left));
-  padding-right: max(0.75rem, env(safe-area-inset-right));
+  padding-top: max(0.5rem, env(safe-area-inset-top));
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+  padding-left: max(0.5rem, env(safe-area-inset-left));
+  padding-right: max(0.5rem, env(safe-area-inset-right));
+}
+
+@keyframes phoneRotateHint {
+  0%,
+  18% {
+    transform: rotate(0deg);
+  }
+  48%,
+  72% {
+    transform: rotate(-90deg);
+  }
+  92%,
+  100% {
+    transform: rotate(0deg);
+  }
+}
+
+.animate-phone-rotate {
+  animation: phoneRotateHint 2.6s ease-in-out infinite;
 }
 
 @keyframes damageFlash {

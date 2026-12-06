@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { GraphicsQuality } from '../types/game';
 
 export type DeviceCategory = 'mobile' | 'tablet' | 'desktop';
@@ -8,6 +9,69 @@ export interface DeviceProfile {
   isPortrait: boolean;
   recommendedQuality: GraphicsQuality;
   lowEndHint: boolean;
+}
+
+export interface ViewportMetrics {
+  width: number;
+  height: number;
+  isPortrait: boolean;
+  isShortLandscape: boolean;
+  isNarrow: boolean;
+}
+
+function getViewportSize(): { width: number; height: number } {
+  if (typeof window === 'undefined') return { width: 1280, height: 720 };
+  const vv = window.visualViewport;
+  return {
+    width: Math.round(vv ? vv.width : window.innerWidth),
+    height: Math.round(vv ? vv.height : window.innerHeight),
+  };
+}
+
+export function getViewportMetrics(): ViewportMetrics {
+  const { width, height } = getViewportSize();
+  const mqPortrait =
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(orientation: portrait)').matches;
+  const isPortrait = height > width || (mqPortrait && height >= width);
+  return {
+    width,
+    height,
+    isPortrait,
+    isShortLandscape: !isPortrait && height < 430,
+    isNarrow: width < 700,
+  };
+}
+
+export function useViewportMetrics(): ViewportMetrics {
+  const [metrics, setMetrics] = useState<ViewportMetrics>(() => getViewportMetrics());
+
+  useEffect(() => {
+    let rafId = 0;
+    const sync = () => {
+      cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => {
+        setMetrics(getViewportMetrics());
+      });
+    };
+
+    window.addEventListener('resize', sync);
+    window.addEventListener('orientationchange', sync);
+    window.visualViewport?.addEventListener('resize', sync);
+    const mq = window.matchMedia?.('(orientation: portrait)');
+    mq?.addEventListener?.('change', sync);
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.removeEventListener('resize', sync);
+      window.removeEventListener('orientationchange', sync);
+      window.visualViewport?.removeEventListener('resize', sync);
+      mq?.removeEventListener?.('change', sync);
+    };
+  }, []);
+
+  return metrics;
 }
 
 export function detectDeviceProfile(): DeviceProfile {
@@ -24,18 +88,31 @@ export function detectDeviceProfile(): DeviceProfile {
   const hasTouch =
     'ontouchstart' in window ||
     (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0);
-  const w = window.innerWidth;
-  const h = window.innerHeight;
+  const coarsePointer =
+    typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+  const fineHoverMouse =
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(pointer: fine) and (hover: hover)').matches;
+  const mobileUA =
+    typeof navigator !== 'undefined' &&
+    /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile/i.test(navigator.userAgent);
+
+  // Use device capability + UA rather than treating narrow desktop windows as mobile
+  const isTouchPrimary = coarsePointer || mobileUA || (hasTouch && !fineHoverMouse);
+
+  const { width: w, height: h } = getViewportSize();
   const minDim = Math.min(w, h);
-  const maxDim = Math.max(w, h);
 
   let category: DeviceCategory = 'desktop';
-  if (hasTouch || maxDim <= 1024) {
+  if (isTouchPrimary) {
     category = minDim < 620 ? 'mobile' : 'tablet';
   }
 
   const cores = typeof navigator !== 'undefined' ? navigator.hardwareConcurrency ?? 4 : 4;
-  const mem = typeof navigator !== 'undefined' ? ((navigator as unknown as { deviceMemory?: number }).deviceMemory ?? 4) : 4;
+  const mem =
+    typeof navigator !== 'undefined'
+      ? ((navigator as unknown as { deviceMemory?: number }).deviceMemory ?? 4)
+      : 4;
   const lowEndHint = category === 'mobile' || cores <= 4 || mem <= 4;
 
   let recommendedQuality: GraphicsQuality = 'high';
@@ -46,7 +123,7 @@ export function detectDeviceProfile(): DeviceProfile {
   }
 
   return {
-    isTouchDevice: hasTouch,
+    isTouchDevice: isTouchPrimary,
     category,
     isPortrait: h > w,
     recommendedQuality,
@@ -54,10 +131,27 @@ export function detectDeviceProfile(): DeviceProfile {
   };
 }
 
+export async function tryLockLandscape(): Promise<boolean> {
+  try {
+    const orientation = (
+      screen as Screen & { orientation?: { lock?: (mode: string) => Promise<void> } }
+    ).orientation;
+    if (orientation?.lock) {
+      await orientation.lock('landscape');
+      return true;
+    }
+  } catch {
+    // Orientation lock is unsupported or rejected in many mobile browsers
+  }
+  return false;
+}
+
 export async function requestAppFullscreen(): Promise<boolean> {
   try {
     const doc = document as Document & { webkitExitFullscreen?: () => Promise<void> };
-    const el = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => Promise<void> };
+    const el = document.documentElement as HTMLElement & {
+      webkitRequestFullscreen?: () => Promise<void>;
+    };
     if (!document.fullscreenElement) {
       if (el.requestFullscreen) await el.requestFullscreen();
       else if (el.webkitRequestFullscreen) await el.webkitRequestFullscreen();

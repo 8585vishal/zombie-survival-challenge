@@ -1,0 +1,123 @@
+import React, { useEffect, useRef } from 'react';
+import { MAP_BUILDINGS, STORY_MISSIONS, WORLD_HALF_SIZE } from '../../data/gameData';
+import { runtimeState } from '../../store/runtimeState';
+import { useGameStore } from '../../store/useGameStore';
+
+interface TacticalMinimapProps {
+  className?: string;
+}
+
+/**
+ * Shared real-time tactical radar canvas used by both Desktop HUD and Mobile HUD.
+ */
+export const TacticalMinimap: React.FC<TacticalMinimapProps> = ({ className = 'w-32 h-32' }) => {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const playerPos = useGameStore((s) => s.playerPos);
+  const lootNodes = useGameStore((s) => s.lootNodes);
+  const survivors = useGameStore((s) => s.survivors);
+  const vehicleRepaired = useGameStore((s) => s.vehicleRepaired);
+  const mode = useGameStore((s) => s.mode);
+  const currentMissionIndex = useGameStore((s) => s.currentMissionIndex);
+
+  const missionDef = STORY_MISSIONS[currentMissionIndex];
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const size = canvas.width;
+    const scale = size / (WORLD_HALF_SIZE * 2);
+    const toMap = (wx: number, wz: number): [number, number] => [
+      size / 2 + wx * scale,
+      size / 2 + wz * scale,
+    ];
+
+    ctx.fillStyle = '#07090d';
+    ctx.fillRect(0, 0, size, size);
+
+    ctx.strokeStyle = '#18181b';
+    ctx.lineWidth = 1;
+    for (let g = 24; g < size; g += 24) {
+      ctx.beginPath();
+      ctx.moveTo(g, 0);
+      ctx.lineTo(g, size);
+      ctx.moveTo(0, g);
+      ctx.lineTo(size, g);
+      ctx.stroke();
+    }
+
+    ctx.fillStyle = '#27272a';
+    const [rx] = toMap(-7, 0);
+    ctx.fillRect(rx, 0, 14 * scale, size);
+    const [, rz1] = toMap(0, -20.5);
+    ctx.fillRect(0, rz1, size, 13 * scale);
+
+    ctx.fillStyle = '#52525b';
+    for (const b of MAP_BUILDINGS) {
+      const [bx, bz] = toMap(b.x - b.width / 2, b.z - b.depth / 2);
+      ctx.fillRect(bx, bz, b.width * scale, b.depth * scale);
+    }
+
+    const [sx, sz] = toMap(0, 0);
+    ctx.strokeStyle = '#10b981';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(sx, sz, 9 * scale, 0, Math.PI * 2);
+    ctx.stroke();
+
+    if (mode === 'story' && missionDef?.markerPos) {
+      const [ox, oz] = toMap(missionDef.markerPos[0], missionDef.markerPos[2]);
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.arc(ox, oz, 5.5, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    ctx.fillStyle = '#f59e0b';
+    for (const l of lootNodes) {
+      if (l.collected) continue;
+      const [lx, lz] = toMap(l.x, l.z);
+      ctx.fillRect(lx - 1.8, lz - 1.8, 3.6, 3.6);
+    }
+
+    for (const sv of survivors) {
+      if (sv.state === 'rescued') continue;
+      const [svx, svz] = toMap(sv.x, sv.z);
+      ctx.fillStyle = sv.state === 'trapped' ? '#fbbf24' : '#38bdf8';
+      ctx.fillRect(svx - 2, svz - 2, 4, 4);
+    }
+
+    const [ex, ez] = toMap(40, 48);
+    ctx.fillStyle = vehicleRepaired ? '#10b981' : '#38bdf8';
+    ctx.beginPath();
+    ctx.arc(ex, ez, 4, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#ef4444';
+    for (const z of runtimeState.zombies) {
+      if (z.state === 'dead') continue;
+      const [zx, zz] = toMap(z.x, z.z);
+      ctx.beginPath();
+      ctx.arc(zx, zz, z.type === 'boss' ? 4.2 : 2.1, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    const [mx, mz] = toMap(playerPos[0], playerPos[2]);
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(mx, mz, 3.8, 0, Math.PI * 2);
+    ctx.fill();
+  }, [playerPos, lootNodes, survivors, vehicleRepaired, mode, missionDef]);
+
+  return (
+    <canvas
+      ref={canvasRef}
+      width={148}
+      height={148}
+      className={`rounded block ${className}`}
+    />
+  );
+};

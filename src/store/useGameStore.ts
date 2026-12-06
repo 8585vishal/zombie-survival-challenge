@@ -251,8 +251,12 @@ export interface GameStore {
   touchSensitivity: number;
   touchLayout: TouchLayout;
   mobileControls: boolean;
+  hasEnteredLandscape: boolean;
+  portraitPromptDismissed: boolean;
 
   // Actions
+  markEnteredLandscape: () => void;
+  dismissPortraitPrompt: () => void;
   toggleFlashlight: () => void;
   rechargeFlashlightWithBattery: () => boolean;
   cycleWeather: () => void;
@@ -409,6 +413,17 @@ export const useGameStore = create<GameStore>((set, get) => ({
   touchSensitivity: 1.0,
   touchLayout: 'standard',
   mobileControls: initialDevice.isTouchDevice,
+  hasEnteredLandscape: false,
+  portraitPromptDismissed: false,
+
+  markEnteredLandscape: () =>
+    set((s) =>
+      s.hasEnteredLandscape && s.portraitPromptDismissed
+        ? s
+        : { hasEnteredLandscape: true, portraitPromptDismissed: true }
+    ),
+
+  dismissPortraitPrompt: () => set({ portraitPromptDismissed: true }),
 
   toggleFlashlight: () => {
     const s = get();
@@ -445,11 +460,20 @@ export const useGameStore = create<GameStore>((set, get) => ({
     });
   },
 
-  setScreen: (screen) =>
+  setScreen: (screen) => {
+    if (screen !== 'playing') {
+      runtimeState.touchMoveX = 0;
+      runtimeState.touchMoveY = 0;
+      runtimeState.touchFire = false;
+      runtimeState.touchJump = false;
+      runtimeState.touchSprint = false;
+      runtimeState.aiming = false;
+    }
     set((s) => ({
       previousScreen: s.screen === 'playing' || s.screen === 'menu' ? s.screen : s.previousScreen,
       screen,
-    })),
+    }));
+  },
 
   setMode: (mode) => set({ mode }),
   setCharacter: (characterId) => set({ characterId }),
@@ -484,8 +508,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const m0 = STORY_MISSIONS[0];
     const now = performance.now();
 
-    set({
+    set((prev) => ({
       screen: 'playing',
+      portraitPromptDismissed: prev.hasEnteredLandscape ? prev.portraitPromptDismissed : false,
       mode,
       characterId: charId,
       hp: 100 + char.maxHpBonus,
@@ -550,7 +575,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
             }
           : null,
       bannerMessage: mode === 'story' ? `${m0.title} — Check your radar waypoint.` : 'Endless Survival: Waves incoming!',
-    });
+    }));
 
     get().saveGame();
   },
@@ -576,16 +601,17 @@ export const useGameStore = create<GameStore>((set, get) => ({
           validated.weather === 'thunderstorm'
       );
 
-      set({
+      set((prev) => ({
         ...validated,
-        inventory: validated.inventory ?? get().inventory,
+        inventory: validated.inventory ?? prev.inventory,
         screen: 'playing',
+        portraitPromptDismissed: prev.hasEnteredLandscape ? prev.portraitPromptDismissed : false,
         tracers: [],
         impactBursts: [],
         shellCasings: [],
         cutscene: null,
         bannerMessage: 'Checkpoint loaded cleanly.',
-      });
+      }));
     } catch {
       get().startNewGame('story', 'ranger');
     }
