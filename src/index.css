@@ -1,0 +1,92 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    background-color: #09090b;
+    color: #f4f4f5;
+    font-family: 'Inter', system-ui, sans-serif;
+    overscroll-behavior: none;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-touch-callout: none;
+  }
+}
+
+.font-display {
+  font-family: 'Rajdhani', system-ui, sans-serif;
+}
+
+.touch-play-surface {
+  touch-action: none;
+  overscroll-behavior: none;
+}
+
+.safe-area-pad {
+  padding-top: max(0.75rem, env(safe-area-inset-top));
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+  padding-left: max(0.75rem, env(safe-area-inset-left));
+  padding-right: max(0.75rem, env(safe-area-inset-right));
+}
+
+@keyframes damageFlash {
+  0% {
+    opacity: 0.75;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.damage-vignette-flash {
+  animation: damageFlash 0.45s ease-out forwards;
+}
+
+@keyframes introTitleReveal {
+  0% {
+    opacity: 0;
+    letter-spacing: 0.35em;
+    transform: scale(1.08);
+  }
+  100% {
+    opacity: 1;
+    letter-spacing: 0.04em;
+    transform: scale(1);
+  }
+}
+
+.intro-title-reveal {
+  animation: introTitleReveal 1.1s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes slowFadeUp {
+  0% {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.credits-fade-up {
+  animation: slowFadeUp 0.7s ease-out forwards;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #18181b;
+}
+::-webkit-scrollbar-thumb {
+  background: #991b1b;
+  border-radius: 3px;
+}

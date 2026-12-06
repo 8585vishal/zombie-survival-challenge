@@ -1,0 +1,473 @@
+import React, { useState } from 'react';
+import {
+  X,
+  Volume2,
+  RotateCcw,
+  Home,
+  Play,
+  Save,
+  Trophy,
+  Skull,
+  Monitor,
+  Smartphone,
+  Mail,
+  Maximize2,
+} from 'lucide-react';
+import { soundEngine } from '../../audio/soundEngine';
+import { DEVELOPER_CREDITS } from '../../data/developerConfig';
+import { GRAPHICS_PRESETS } from '../../data/gameData';
+import { useGameStore } from '../../store/useGameStore';
+import { GraphicsQuality, TouchLayout } from '../../types/game';
+import { requestAppFullscreen } from '../../utils/deviceDetector';
+
+export const PauseMenu: React.FC = () => {
+  const setScreen = useGameStore((s) => s.setScreen);
+  const saveGame = useGameStore((s) => s.saveGame);
+  const pushBanner = useGameStore((s) => s.pushBanner);
+
+  return (
+    <div className="fixed inset-0 z-30 flex items-center justify-center bg-zinc-950/80 backdrop-blur-md pointer-events-auto">
+      <div className="w-80 bg-zinc-900 border border-zinc-800 rounded-xl p-6 shadow-2xl space-y-3 text-center">
+        <h2 className="font-display text-3xl font-bold uppercase text-red-500 tracking-wider pb-2 border-b border-zinc-800">
+          Game Paused
+        </h2>
+        <button
+          onClick={() => { soundEngine.play('uiClick'); setScreen('playing'); }}
+          className="w-full py-3 rounded bg-red-600 hover:bg-red-500 font-display text-lg font-bold uppercase text-white flex items-center justify-center gap-2"
+        >
+          <Play className="w-4 h-4 fill-current" /> Resume
+        </button>
+        <button
+          onClick={() => {
+            soundEngine.play('uiClick');
+            saveGame();
+            pushBanner('Progress saved locally.');
+            setScreen('playing');
+          }}
+          className="w-full py-2.5 rounded bg-zinc-800 hover:bg-zinc-700 text-sm font-semibold text-zinc-200 flex items-center justify-center gap-2"
+        >
+          <Save className="w-4 h-4 text-emerald-400" /> Save Progress
+        </button>
+        <button
+          onClick={() => { soundEngine.play('uiClick'); setScreen('settings'); }}
+          className="w-full py-2.5 rounded bg-zinc-800 hover:bg-zinc-700 text-sm font-semibold text-zinc-200"
+        >
+          Settings
+        </button>
+        <button
+          onClick={() => {
+            soundEngine.play('uiClick');
+            soundEngine.stopAmbience();
+            setScreen('menu');
+          }}
+          className="w-full py-2.5 rounded bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 text-sm font-semibold text-zinc-400 flex items-center justify-center gap-2"
+        >
+          <Home className="w-4 h-4" /> Main Menu
+        </button>
+      </div>
+    </div>
+  );
+};
+
+export const SettingsModal: React.FC = () => {
+  const musicVolume = useGameStore((s) => s.musicVolume);
+  const sfxVolume = useGameStore((s) => s.sfxVolume);
+  const muted = useGameStore((s) => s.muted);
+  const mouseSensitivity = useGameStore((s) => s.mouseSensitivity);
+  const touchSensitivity = useGameStore((s) => s.touchSensitivity);
+  const touchLayout = useGameStore((s) => s.touchLayout);
+  const mobileControls = useGameStore((s) => s.mobileControls);
+  const graphicsQuality = useGameStore((s) => s.graphicsQuality);
+  const dayDurationSeconds = useGameStore((s) => s.dayDurationSeconds);
+  const previousScreen = useGameStore((s) => s.previousScreen);
+  const [fsActive, setFsActive] = useState(
+    typeof document !== 'undefined' && Boolean(document.fullscreenElement)
+  );
+
+  const updateSettings = useGameStore((s) => s.updateSettings);
+  const setScreen = useGameStore((s) => s.setScreen);
+  const replayIntro = useGameStore((s) => s.replayIntro);
+
+  const backTarget = previousScreen === 'playing' ? 'paused' : 'menu';
+
+  return (
+    <div className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-zinc-950/85 backdrop-blur-md pointer-events-auto safe-area-pad">
+      <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto bg-zinc-900 border border-zinc-800 rounded-xl p-5 sm:p-6 shadow-2xl space-y-5">
+        <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
+          <h2 className="font-display text-2xl font-bold uppercase text-white flex items-center gap-2">
+            <Volume2 className="w-5 h-5 text-red-500" /> Settings & Controls
+          </h2>
+          <button
+            onClick={() => { soundEngine.play('uiClick'); setScreen(backTarget); }}
+            className="p-2 rounded bg-zinc-800 hover:bg-zinc-700"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="space-y-4 text-sm">
+          <label className="block space-y-1">
+            <div className="flex justify-between text-zinc-300">
+              <span>Horror Music Volume</span>
+              <span>{Math.round(musicVolume * 100)}%</span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              value={musicVolume}
+              onChange={(e) => updateSettings({ musicVolume: parseFloat(e.target.value) })}
+              className="w-full accent-red-600"
+            />
+          </label>
+
+          <label className="block space-y-1">
+            <div className="flex justify-between text-zinc-300">
+              <span>Weapons & Zombie SFX</span>
+              <span>{Math.round(sfxVolume * 100)}%</span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              value={sfxVolume}
+              onChange={(e) => updateSettings({ sfxVolume: parseFloat(e.target.value) })}
+              className="w-full accent-red-600"
+            />
+          </label>
+
+          <label className="block space-y-1">
+            <div className="flex justify-between text-zinc-300">
+              <span>Mouse Sensitivity</span>
+              <span>{mouseSensitivity.toFixed(1)}x</span>
+            </div>
+            <input
+              type="range"
+              min={0.4}
+              max={2.2}
+              step={0.1}
+              value={mouseSensitivity}
+              onChange={(e) => updateSettings({ mouseSensitivity: parseFloat(e.target.value) })}
+              className="w-full accent-red-600"
+            />
+          </label>
+
+          <label className="block space-y-1">
+            <div className="flex justify-between text-zinc-300">
+              <span>24h Day/Night Cycle Duration</span>
+              <span>{dayDurationSeconds}s</span>
+            </div>
+            <input
+              type="range"
+              min={60}
+              max={360}
+              step={30}
+              value={dayDurationSeconds}
+              onChange={(e) => updateSettings({ dayDurationSeconds: parseInt(e.target.value, 10) })}
+              className="w-full accent-red-600"
+            />
+          </label>
+
+          <div className="space-y-1.5 pt-1 border-t border-zinc-800">
+            <div className="flex items-center justify-between text-zinc-300">
+              <span className="flex items-center gap-1.5">
+                <Monitor className="w-3.5 h-3.5 text-red-400" /> Graphics Quality
+              </span>
+              <span className="text-xs uppercase font-bold text-amber-400">{GRAPHICS_PRESETS[graphicsQuality].label}</span>
+            </div>
+            <div className="grid grid-cols-4 gap-1.5">
+              {(['low', 'medium', 'high', 'ultra'] as GraphicsQuality[]).map((q) => (
+                <button
+                  key={q}
+                  onClick={() => { soundEngine.play('uiClick'); updateSettings({ graphicsQuality: q }); }}
+                  className={`py-1.5 rounded text-xs font-bold uppercase border transition ${
+                    graphicsQuality === q
+                      ? 'bg-red-600 border-red-400 text-white shadow shadow-red-900/40'
+                      : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:bg-zinc-800'
+                  }`}
+                >
+                  {GRAPHICS_PRESETS[q].label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between pt-1">
+            <span className="text-zinc-300">Mute All Audio</span>
+            <input
+              type="checkbox"
+              checked={muted}
+              onChange={(e) => updateSettings({ muted: e.target.checked })}
+              className="w-4 h-4 accent-red-600"
+            />
+          </div>
+
+          <div className="flex items-center justify-between">
+            <span className="text-zinc-300">Mobile Touch Controls Overlay</span>
+            <input
+              type="checkbox"
+              checked={mobileControls}
+              onChange={(e) => updateSettings({ mobileControls: e.target.checked })}
+              className="w-5 h-5 accent-red-600"
+            />
+          </div>
+
+          <label className="block space-y-1">
+            <div className="flex justify-between text-zinc-300">
+              <span className="flex items-center gap-1.5">
+                <Smartphone className="w-3.5 h-3.5 text-sky-400" /> Touch Camera Sensitivity
+              </span>
+              <span>{touchSensitivity.toFixed(1)}x</span>
+            </div>
+            <input
+              type="range"
+              min={0.4}
+              max={2.4}
+              step={0.1}
+              value={touchSensitivity}
+              onChange={(e) => updateSettings({ touchSensitivity: parseFloat(e.target.value) })}
+              className="w-full accent-red-600"
+            />
+          </label>
+
+          <div className="flex items-center justify-between">
+            <span className="text-zinc-300">Touch Button Layout</span>
+            <div className="flex gap-1.5">
+              {(['standard', 'compact'] as TouchLayout[]).map((layout) => (
+                <button
+                  key={layout}
+                  onClick={() => updateSettings({ touchLayout: layout })}
+                  className={`px-3 py-1.5 rounded text-xs font-bold uppercase border ${
+                    touchLayout === layout
+                      ? 'bg-red-600 border-red-400 text-white'
+                      : 'bg-zinc-950 border-zinc-800 text-zinc-400'
+                  }`}
+                >
+                  {layout}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between pt-1 border-t border-zinc-800">
+            <span className="text-zinc-300">Fullscreen Display Mode</span>
+            <button
+              onClick={async () => setFsActive(await requestAppFullscreen())}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded bg-zinc-800 hover:bg-zinc-700 text-xs font-bold uppercase text-white"
+            >
+              <Maximize2 className="w-3.5 h-3.5" /> {fsActive ? 'Exit Fullscreen' : 'Enter Fullscreen'}
+            </button>
+          </div>
+
+          {previousScreen !== 'playing' && (
+            <div className="flex items-center justify-between pt-1">
+              <span className="text-zinc-300">Opening Cinematic</span>
+              <button
+                onClick={() => {
+                  soundEngine.play('uiClick');
+                  replayIntro();
+                }}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded bg-zinc-800 hover:bg-zinc-700 text-xs font-bold uppercase text-amber-300"
+              >
+                <Play className="w-3.5 h-3.5" /> Replay Intro
+              </button>
+            </div>
+          )}
+        </div>
+
+        <button
+          onClick={() => { soundEngine.play('uiClick'); setScreen(backTarget); }}
+          className="w-full py-2.5 rounded bg-red-600 hover:bg-red-500 font-display text-lg font-bold uppercase text-white"
+        >
+          Done
+        </button>
+      </div>
+    </div>
+  );
+};
+
+export const HowToPlayModal: React.FC = () => {
+  const setScreen = useGameStore((s) => s.setScreen);
+  return (
+    <div className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-zinc-950/85 backdrop-blur-md pointer-events-auto safe-area-pad">
+      <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto bg-zinc-900 border border-zinc-800 rounded-xl p-5 sm:p-6 shadow-2xl space-y-5">
+        <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
+          <h2 className="font-display text-2xl font-bold uppercase text-white">Desktop & Mobile Controls</h2>
+          <button onClick={() => setScreen('menu')} className="p-2 rounded bg-zinc-800 hover:bg-zinc-700">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 text-xs text-zinc-300">
+          <div className="space-y-1.5">
+            <div className="font-display text-sm font-bold uppercase text-red-400 border-b border-zinc-800 pb-1">
+              Desktop Keyboard & Mouse
+            </div>
+            <div><strong className="text-red-400">W A S D / Arrows:</strong> Move</div>
+            <div><strong className="text-red-400">Mouse:</strong> Lock & rotate camera</div>
+            <div><strong className="text-red-400">Left Click:</strong> Shoot / Attack</div>
+            <div><strong className="text-red-400">Right Click:</strong> Over-Shoulder Aim</div>
+            <div><strong className="text-red-400">Q:</strong> Switch Camera Shoulder (L/R)</div>
+            <div><strong className="text-red-400">Space / Shift / C:</strong> Jump / Sprint / Crouch</div>
+            <div><strong className="text-red-400">E / F / R:</strong> Interact / Flashlight / Reload</div>
+            <div><strong className="text-red-400">F1 - F4:</strong> Companion Commands</div>
+            <div><strong className="text-red-400">1-5 / I / M:</strong> Weapons / Bag / Missions</div>
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="font-display text-sm font-bold uppercase text-sky-400 border-b border-zinc-800 pb-1">
+              Mobile Touch Controls (Landscape Recommended)
+            </div>
+            <div><strong className="text-sky-400">Left Virtual Joystick:</strong> Walk & Run</div>
+            <div><strong className="text-sky-400">Right-Side Swipe:</strong> Smooth Camera Aim</div>
+            <div><strong className="text-sky-400">Fire Button:</strong> Shoot / Hold Auto Rifle</div>
+            <div><strong className="text-sky-400">Aim / Jump / Sprint:</strong> Dedicated Touch Pads</div>
+            <div><strong className="text-sky-400">Interact / Bag / Reload:</strong> Instant Access</div>
+          </div>
+        </div>
+        <p className="text-xs text-zinc-400 leading-relaxed border-t border-zinc-800 pt-3">
+          Gunshots alert nearby infected unless suppressed. Clear zombies near trapped survivors before rescuing them, customize attachments at the Workbench, and complete all 6 Outbreak Protocol missions to escape.
+        </p>
+        <button
+          onClick={() => setScreen('menu')}
+          className="w-full py-3 rounded-lg bg-red-600 hover:bg-red-500 font-display text-lg font-bold uppercase text-white"
+        >
+          Back to Menu
+        </button>
+      </div>
+    </div>
+  );
+};
+
+export const CreditsModal: React.FC = () => {
+  const setScreen = useGameStore((s) => s.setScreen);
+  const replayIntro = useGameStore((s) => s.replayIntro);
+  return (
+    <div className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-zinc-950/90 backdrop-blur-lg pointer-events-auto safe-area-pad">
+      <div className="credits-fade-up w-full max-w-lg max-h-[90vh] overflow-y-auto bg-gradient-to-b from-zinc-900 to-zinc-950 border border-red-900/50 rounded-2xl p-6 sm:p-8 text-center shadow-2xl space-y-6">
+        <div className="space-y-2 border-b border-zinc-800 pb-5">
+          <div className="text-[11px] font-mono uppercase tracking-[0.3em] text-red-400">
+            Official Game Credits
+          </div>
+          <h2 className="font-display text-3xl sm:text-4xl font-bold uppercase tracking-wider text-white">
+            {DEVELOPER_CREDITS.gameTitle}
+          </h2>
+        </div>
+
+        <div className="space-y-2 py-2">
+          <div className="text-xs font-mono uppercase tracking-[0.3em] text-zinc-400">
+            DEVELOPED BY
+          </div>
+          <div className="font-display text-2xl sm:text-3xl font-bold uppercase text-white tracking-wide">
+            {DEVELOPER_CREDITS.developerName}
+          </div>
+          <div className="text-xs sm:text-sm font-semibold text-red-400">
+            {DEVELOPER_CREDITS.bioLine}
+          </div>
+        </div>
+
+        <div className="bg-zinc-950/80 border border-zinc-800 rounded-xl p-4 space-y-1.5">
+          <div className="text-[10px] font-mono uppercase tracking-widest text-zinc-500">
+            Developer Contact Email
+          </div>
+          <a
+            href={`mailto:${DEVELOPER_CREDITS.email}`}
+            className="inline-flex items-center gap-2 text-sm sm:text-base font-medium text-sky-400 hover:text-sky-300 underline-offset-4 hover:underline break-all"
+          >
+            <Mail className="w-4 h-4 shrink-0" />
+            <span>{DEVELOPER_CREDITS.email}</span>
+          </a>
+        </div>
+
+        <p className="text-xs italic text-zinc-400 pt-1">
+          {DEVELOPER_CREDITS.tagline}
+        </p>
+
+        <div className="flex flex-col sm:flex-row gap-2.5">
+          <button
+            onClick={() => { soundEngine.play('uiClick'); replayIntro(); }}
+            className="flex-1 py-3 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 font-display text-base font-bold uppercase tracking-wider text-amber-300 flex items-center justify-center gap-2"
+          >
+            <Play className="w-4 h-4" /> Replay Intro
+          </button>
+          <button
+            onClick={() => { soundEngine.play('uiClick'); setScreen('menu'); }}
+            className="flex-1 py-3 rounded-lg bg-red-600 hover:bg-red-500 font-display text-base font-bold uppercase tracking-wider text-white shadow-lg shadow-red-950/50"
+          >
+            Main Menu
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export const GameOverModal: React.FC = () => {
+  const killsTotal = useGameStore((s) => s.killsTotal);
+  const survivalDay = useGameStore((s) => s.survivalDay);
+  const survivalSeconds = useGameStore((s) => s.survivalSeconds);
+  const respawnPlayer = useGameStore((s) => s.respawnPlayer);
+  const setScreen = useGameStore((s) => s.setScreen);
+
+  return (
+    <div className="fixed inset-0 z-40 flex items-center justify-center p-4 bg-red-950/70 backdrop-blur-md pointer-events-auto">
+      <div className="w-full max-w-md bg-zinc-950 border border-red-800 rounded-xl p-8 text-center shadow-2xl space-y-5">
+        <Skull className="w-12 h-12 text-red-500 mx-auto" />
+        <h2 className="font-display text-4xl font-bold uppercase text-red-500">You Died</h2>
+        <p className="text-sm text-zinc-300">
+          Survived {Math.floor(survivalSeconds)}s (Day {survivalDay}) • Eliminated {killsTotal} Infected
+        </p>
+        <div className="space-y-2.5 pt-2">
+          <button
+            onClick={() => { soundEngine.play('uiClick'); respawnPlayer(); }}
+            className="w-full py-3 rounded bg-red-600 hover:bg-red-500 font-display text-xl font-bold uppercase text-white flex items-center justify-center gap-2"
+          >
+            <RotateCcw className="w-5 h-5" /> Respawn at Shelter
+          </button>
+          <button
+            onClick={() => { soundEngine.play('uiClick'); setScreen('menu'); }}
+            className="w-full py-2.5 rounded bg-zinc-800 hover:bg-zinc-700 text-sm font-semibold text-zinc-200"
+          >
+            Return to Main Menu
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export const VictoryModal: React.FC = () => {
+  const killsTotal = useGameStore((s) => s.killsTotal);
+  const survivalDay = useGameStore((s) => s.survivalDay);
+  const survivalSeconds = useGameStore((s) => s.survivalSeconds);
+  const setScreen = useGameStore((s) => s.setScreen);
+  const startNewGame = useGameStore((s) => s.startNewGame);
+  const characterId = useGameStore((s) => s.characterId);
+
+  return (
+    <div className="fixed inset-0 z-40 flex items-center justify-center p-4 bg-zinc-950/85 backdrop-blur-md pointer-events-auto">
+      <div className="w-full max-w-md bg-zinc-900 border border-emerald-600 rounded-xl p-8 text-center shadow-2xl space-y-5">
+        <Trophy className="w-12 h-12 text-amber-400 mx-auto" />
+        <h2 className="font-display text-4xl font-bold uppercase text-emerald-400">City Escaped!</h2>
+        <p className="text-sm text-zinc-300">
+          You fueled the extraction chopper, eliminated the outbreak bosses, and escaped Sector 09 in {Math.floor(survivalSeconds)}s (Day {survivalDay}) with {killsTotal} kills!
+        </p>
+        <div className="space-y-2.5 pt-2">
+          <button
+            onClick={() => { soundEngine.play('uiClick'); startNewGame('endless', characterId); }}
+            className="w-full py-3 rounded bg-amber-600 hover:bg-amber-500 font-display text-xl font-bold uppercase text-zinc-950"
+          >
+            Play Endless Survival
+          </button>
+          <button
+            onClick={() => { soundEngine.play('uiClick'); setScreen('menu'); }}
+            className="w-full py-2.5 rounded bg-zinc-800 hover:bg-zinc-700 text-sm font-semibold text-zinc-200"
+          >
+            Main Menu
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
